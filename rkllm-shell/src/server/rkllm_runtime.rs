@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rkllm_api_sys::{
-    rkllm_createDefaultParam, rkllm_destroy, rkllm_init, rkllm_run, rkllm_set_chat_template,
+    rkllm_createDefaultParam, rkllm_destroy, rkllm_init, rkllm_run,
     LLMCallState, LLMCallState_RKLLM_RUN_ERROR, LLMCallState_RKLLM_RUN_FINISH,
     LLMCallState_RKLLM_RUN_NORMAL, LLMCallState_RKLLM_RUN_WAITING, LLMHandle,
     RKLLMCallback, RKLLMInferMode_RKLLM_INFER_GENERATE, RKLLMInferParam, RKLLMInput,
@@ -385,17 +385,11 @@ impl RkllmRuntime {
             let mut handle: LLMHandle = std::ptr::null_mut();
             let init_result = unsafe {
                 let r = rkllm_init(&mut handle, &mut param, &mut callback);
-                if r == 0 {
-                    let sys = CString::new("<|System|>").unwrap();
-                    let usr = CString::new("<|User|>").unwrap();
-                    let ast = CString::new("<|Assistant|>").unwrap();
-                    rkllm_set_chat_template(
-                        handle,
-                        sys.as_ptr(),
-                        usr.as_ptr(),
-                        ast.as_ptr(),
-                    );
-                }
+                // NOTE: We intentionally do NOT call rkllm_set_chat_template here.
+                // Calling rkllm_set_chat_template disables the model's built-in automatic
+                // chat template handling (including enable_thinking for Qwen models).
+                // Instead, we format messages using the model's native chat template
+                // (e.g., ChatML for Qwen models) in the message building layer.
                 r
             };
 
