@@ -37,18 +37,44 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
     images
 }
 
-/// Build prompt string from messages (without images)
-fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage]) -> String {
-    messages
-        .iter()
-        .map(|m| match m.role {
-            Role::System => format!("<|System|>: {}", m.content),
-            Role::User => format!("<|User|>: {}", m.content),
-            Role::Assistant => format!("<|Assistant|>: {}", m.content),
-            _ => m.content.clone(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+/// Detect if a model name indicates a Qwen model that uses ChatML format
+fn is_qwen_model(model: &str) -> bool {
+    let model_lower = model.to_lowercase();
+    model_lower.contains("qwen")
+}
+
+/// Build prompt string from messages using the appropriate chat template for the model
+fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
+    if is_qwen_model(model) {
+        // Qwen models use ChatML format: <|im_start|>role\ncontent<|im_end|>
+        messages
+            .iter()
+            .map(|m| {
+                let role = match m.role {
+                    Role::System => "system",
+                    Role::User => "user",
+                    Role::Assistant => "assistant",
+                    Role::Tool => "tool",
+                };
+                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            // Add the assistant prefix to trigger generation
+            + "<|im_start|>assistant\n"
+    } else {
+        // Default generic format for other models
+        messages
+            .iter()
+            .map(|m| match m.role {
+                Role::System => format!("<|System|>: {}", m.content),
+                Role::User => format!("<|User|>: {}", m.content),
+                Role::Assistant => format!("<|Assistant|>: {}", m.content),
+                _ => m.content.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -76,8 +102,8 @@ pub async fn generate_chat_completion(
 
     // Extract images from messages
     let images = extract_images(&request.messages);
-    // Build prompt from messages
-    let prompt = build_prompt_from_messages(&request.messages);
+    // Build prompt from messages using model-appropriate chat template
+    let prompt = build_prompt_from_messages(&request.messages, &request.model);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
 
@@ -220,7 +246,7 @@ pub async fn openai_chat_completions(
         .await
         .map_err(axum::response::ErrorResponse::from)?;
 
-    let ollama_msgs = build_ollama_messages(&internal.messages);
+    let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
     let rx = model.run_inference(ollama_msgs);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
@@ -309,16 +335,33 @@ pub async fn openai_chat_completions(
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn build_ollama_messages(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
-    messages
-        .iter()
-        .map(|m| match m.role {
-            Role::System => format!("<|System|>: {}", m.content),
-            Role::User => format!("<|User|>: {}", m.content),
-            Role::Assistant => format!("<|Assistant|>: {}", m.content),
-            _ => m.content.clone(),
-        })
-        .collect()
+fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> Vec<String> {
+    if is_qwen_model(model) {
+        // Qwen models use ChatML format
+        messages
+            .iter()
+            .map(|m| {
+                let role = match m.role {
+                    Role::System => "system",
+                    Role::User => "user",
+                    Role::Assistant => "assistant",
+                    Role::Tool => "tool",
+                };
+                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+            })
+            .collect()
+    } else {
+        // Default generic format for other models
+        messages
+            .iter()
+            .map(|m| match m.role {
+                Role::System => format!("<|System|>: {}", m.content),
+                Role::User => format!("<|User|>: {}", m.content),
+                Role::Assistant => format!("<|Assistant|>: {}", m.content),
+                _ => m.content.clone(),
+            })
+            .collect()
+    }
 }
 
 /// Tiny pseudo-UUID using the current timestamp nanos (no uuid crate needed).

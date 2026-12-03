@@ -31,17 +31,30 @@ impl Args {
                 serve::run(config, &args).await
             }
             Some(command) => {
+                let is_stop = matches!(command, Command::Stop(_));
                 let (_server_handle, shutdown_tx) = crate::server::start_background_server(config).await?;
-                let tx = if matches!(command, Command::Stop(_)) {
+                let tx = if is_stop {
                     Some(shutdown_tx)
                 } else {
                     None
                 };
-                command.run(config, tx).await
+                let result = command.run(config, tx).await;
+                // For commands that don't stop the server (e.g., quit), forget
+                // the JoinHandle so the server task continues running in the
+                // background instead of being aborted when this function returns.
+                if !is_stop {
+                    std::mem::forget(_server_handle);
+                }
+                result
             }
             None => {
                 let (_server_handle, shutdown_tx) = crate::server::start_background_server(config).await?;
-                crate::commands::run_repl(config, shutdown_tx).await
+                let result = crate::commands::run_repl(config, shutdown_tx).await;
+                // When exiting the REPL via quit, the server should keep running.
+                // Forget the JoinHandle so the server task isn't aborted when
+                // this function returns.
+                std::mem::forget(_server_handle);
+                result
             }
         }
     }

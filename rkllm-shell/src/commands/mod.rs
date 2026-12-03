@@ -124,7 +124,15 @@ pub async fn run_repl(config: &crate::config::Config, shutdown_tx: oneshot::Send
                         println!("Error executing command: {}", e);
                     }
 
-                    if is_stop_command || is_quit_command {
+                    if is_stop_command {
+                        break;
+                    }
+                    // For quit: exit the shell without shutting down the server.
+                    // shutdown_tx is not taken, so the server keeps running.
+                    // args.rs will forget the JoinHandle to prevent task abort.
+                    if is_quit_command {
+                        write::info("Exiting shell. Server will continue running in the background.").ok();
+                        write::info("Use 'rkllm-shell stop' to stop the server.").ok();
                         break;
                     }
                 }

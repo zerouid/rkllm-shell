@@ -16,6 +16,12 @@ use crate::server::{
     AppState,
 };
 
+/// Detect if a model name indicates a Qwen model that uses ChatML format
+fn is_qwen_model(model: &str) -> bool {
+    let model_lower = model.to_lowercase();
+    model_lower.contains("qwen")
+}
+
 #[utoipa::path(
     post,
     path = "/api/generate",
@@ -35,14 +41,30 @@ pub async fn generate_completion(
         .await
         .map_err(axum::response::ErrorResponse::from)?;
 
-    // Build the prompt string, optionally prepending a system message.
-    let mut messages = Vec::new();
-    if let Some(ref sys) = request.system {
-        messages.push(format!("<|System|>: {}", sys));
-    }
-    messages.push(request.prompt.clone());
+    // Build the prompt string using model-appropriate chat template.
+    // Qwen models use ChatML format: 角色\ncontent\n
+    let prompt = if is_qwen_model(&request.model) {
+        let mut prompt = String::new();
+        if let Some(ref sys) = request.system {
+            prompt.push_str("\u{3000}system\u{3001}\n");
+            prompt.push_str(sys);
+            prompt.push_str("\n");
+        }
+        prompt.push_str("\u{3000}user\u{3001}\n");
+        prompt.push_str(&request.prompt);
+        prompt.push_str("\n");
+        prompt.push_str("\u{3000}assistant\u{3001}\n");
+        prompt
+    } else {
+        let mut messages = Vec::new();
+        if let Some(ref sys) = request.system {
+            messages.push(format!("<|System|>: {}", sys));
+        }
+        messages.push(request.prompt.clone());
+        messages.join("\n")
+    };
 
-    let rx = model.run_inference(messages);
+    let rx = model.run_inference(vec![prompt]);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
 
