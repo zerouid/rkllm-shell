@@ -286,7 +286,12 @@ impl MockModel {
 
 #[async_trait]
 impl ModelHandle for MockModel {
-    fn run_inference(&self, _messages: Vec<String>) -> mpsc::UnboundedReceiver<String> {
+    fn run_inference(
+        &self,
+        _messages: Vec<String>,
+        _role: Option<String>,
+        _enable_thinking: bool,
+    ) -> mpsc::UnboundedReceiver<String> {
         let (tx, rx) = mpsc::unbounded_channel();
         let responses = self.entry.responses.clone();
         let should_error = self.entry.should_error;
@@ -312,9 +317,11 @@ impl ModelHandle for MockModel {
         &self,
         _prompt: String,
         _images: Vec<String>,
+        _role: Option<String>,
+        _enable_thinking: bool,
     ) -> mpsc::UnboundedReceiver<String> {
         // For mock, treat multimodal same as regular inference
-        self.run_inference(vec![])
+        self.run_inference(vec![], None, false)
     }
 
     fn keep_alive(&self) -> Duration {
@@ -480,7 +487,7 @@ mod tests {
     #[tokio::test]
     async fn test_mock_model_inference() {
         let model = MockModel::with_responses(vec!["Hello".into(), " world!".into()]);
-        let mut rx = model.run_inference(vec!["test".into()]);
+        let mut rx = model.run_inference(vec!["test".into()], None, false);
 
         let mut result = String::new();
         while let Some(chunk) = rx.recv().await {
@@ -493,7 +500,7 @@ mod tests {
     #[tokio::test]
     async fn test_mock_model_inference_error() {
         let model = MockModel::with_error("Something went wrong".into());
-        let mut rx = model.run_inference(vec!["test".into()]);
+        let mut rx = model.run_inference(vec!["test".into()], None, false);
 
         let mut result = String::new();
         while let Some(chunk) = rx.recv().await {

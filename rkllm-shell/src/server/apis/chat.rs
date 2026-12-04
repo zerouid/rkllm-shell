@@ -46,7 +46,7 @@ fn is_qwen_model(model: &str) -> bool {
 /// Build prompt string from messages using the appropriate chat template for the model
 fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
     if is_qwen_model(model) {
-        // Qwen models use ChatML format: <|im_start|>role\ncontent<|im_end|>
+        // Qwen models use ChatML format: lang{role}\n{content}lang\n
         messages
             .iter()
             .map(|m| {
@@ -56,10 +56,10 @@ fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: 
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+                format!("lang{}\n{}lang\n", role, m.content)
             })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("")
             // Add the assistant prefix to trigger generation
             + "<|im_start|>assistant\n"
     } else {
@@ -104,14 +104,17 @@ pub async fn generate_chat_completion(
     let images = extract_images(&request.messages);
     // Build prompt from messages using model-appropriate chat template
     let prompt = build_prompt_from_messages(&request.messages, &request.model);
+    log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
+    let enable_thinking = false;
+    let role = Some("user".to_string());
 
     // Use multimodal inference if images are present
     let rx = if images.is_empty() {
-        model.run_inference(vec![prompt])
+        model.run_inference(vec![prompt], role.clone(), enable_thinking)
     } else {
-        model.run_multimodal_inference(prompt, images)
+        model.run_multimodal_inference(prompt, images, role.clone(), enable_thinking)
     };
 
     if stream_mode {
@@ -126,6 +129,7 @@ pub async fn generate_chat_completion(
                     content: token,
                     thunking: None,
                     images: None,
+                    tool_calls: None,
                 },
                 done_reason: String::new(),
                 done: false,
@@ -145,6 +149,7 @@ pub async fn generate_chat_completion(
                     content: String::new(),
                     thunking: None,
                     images: None,
+                    tool_calls: None,
                 },
                 done_reason: "stop".to_string(),
                 done: true,
@@ -170,6 +175,7 @@ pub async fn generate_chat_completion(
                 content: response_text,
                 thunking: None,
                 images: None,
+                tool_calls: None,
             },
             done_reason: "stop".to_string(),
             done: true,
@@ -213,6 +219,7 @@ pub async fn openai_chat_completions(
                 content,
                 thunking: None,
                 images,
+                tool_calls: None,
             }
         })
         .collect();
@@ -238,6 +245,7 @@ pub async fn openai_chat_completions(
             top_k: default_top_k(),
             min_p: default_min_p(),
         },
+        tools: None,
     };
 
     let model = state
@@ -247,7 +255,7 @@ pub async fn openai_chat_completions(
         .map_err(axum::response::ErrorResponse::from)?;
 
     let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
-    let rx = model.run_inference(ollama_msgs);
+    let rx = model.run_inference(ollama_msgs, None, false);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
     let completion_id = format!("chatcmpl-{}", uuid_simple());
@@ -318,6 +326,7 @@ pub async fn openai_chat_completions(
                 message: OpenAiMessage {
                     role: "assistant".to_string(),
                     content: OpenAiContent::Text(response_text),
+                    tool_calls: None,
                 },
                 finish_reason: "stop".to_string(),
             }],
@@ -347,7 +356,7 @@ fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str)
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+                format!("lang{}\n{}lang\n", role, m.content)
             })
             .collect()
     } else {

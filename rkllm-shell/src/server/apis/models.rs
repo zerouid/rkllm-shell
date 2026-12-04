@@ -23,6 +23,12 @@ use crate::server::{
 // Quantization helpers
 // ---------------------------------------------------------------------------
 
+/// Detect if a model name indicates a Qwen model that uses ChatML format
+fn is_qwen_model(model: &str) -> bool {
+    let model_lower = model.to_lowercase();
+    model_lower.contains("qwen")
+}
+
 /// Detect quantization level from a model filename, e.g.
 /// `DeepSeek-R1-Distill-Qwen-1.5B_W4A16_RK3588.rkllm` → `W4A16`
 fn detect_quantization(filename: &str) -> String {
@@ -379,8 +385,14 @@ pub async fn show_model_info(
             request.options.top_k,
             request.options.repeat_penalty
         ),
-        template: "<|System|>\n{{ .System }}\n<|User|>\n{{ .Prompt }}\n<|Assistant|>"
-            .to_string(),
+        template: if is_qwen_model(&request.model) {
+            // Qwen ChatML template: langsystem\\n{{ . System }}lang\\nlanguser\\n{{ .Prompt }}lang\\nlangassistant\\n
+            "langsystem\n{{ .System }}lang\nlanguser\n{{ .Prompt }}lang\nlangassistant\n"
+                .to_string()
+        } else {
+            "<|System|>\n{{ .System }}\n<|User|>\n{{ .Prompt }}\n<|Assistant|>"
+                .to_string()
+        },
         system: request.system.unwrap_or_default(),
         details,
         modified_at,

@@ -4,9 +4,21 @@ use chrono::Utc;
 use std::time::Duration;
 
 use crate::server::api_models::{
-    ollama::{ChatCompletionRequest as OllamaChatRequest, ChatCompletionRequestMessage as OllamaMessage, ChatCompletionResponse as OllamaChatResponse, GenerateRequest as OllamaGenerateRequest, EmbedResponse as OllamaEmbedResponse, Role},
-    openai::{OpenAiChatRequest, OpenAiChatResponse, OpenAiChatChunk, OpenAiStreamChoice, OpenAiDelta, OpenAiChoice, OpenAiUsage, OpenAiMessage, OpenAiContent, OpenAiContentPart},
+    ollama::{ChatCompletionRequest as OllamaChatRequest, ChatCompletionRequestMessage as OllamaMessage, ChatCompletionResponse as OllamaChatResponse, GenerateRequest as OllamaGenerateRequest, EmbedResponse as OllamaEmbedResponse, Role, OllamaTool, OllamaToolFunction, OllamaToolCall, OllamaToolCallFunction},
+    openai::{OpenAiChatRequest, OpenAiChatResponse, OpenAiChatChunk, OpenAiStreamChoice, OpenAiDelta, OpenAiChoice, OpenAiUsage, OpenAiMessage, OpenAiContent, OpenAiContentPart, OpenAiTool, OpenAiToolFunction},
 };
+
+/// Convert OpenAI Tool to Ollama Tool
+fn convert_openai_tool_to_ollama(tool: OpenAiTool) -> OllamaTool {
+    OllamaTool {
+        r#type: tool.r#type,
+        function: OllamaToolFunction {
+            name: tool.function.name,
+            description: tool.function.description,
+            parameters: tool.function.parameters,
+        },
+    }
+}
 
 /// Convert OpenAI Chat Request to Ollama Chat Request
 impl From<OpenAiChatRequest> for OllamaChatRequest {
@@ -26,9 +38,27 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
                     content,
                     thunking: None,
                     images,
+                    tool_calls: m.tool_calls.map(|tc| {
+                        tc.into_iter()
+                            .map(|call| crate::server::api_models::ollama::OllamaToolCall {
+                                id: call.id,
+                                r#type: call.r#type,
+                                function: crate::server::api_models::ollama::OllamaToolCallFunction {
+                                    name: call.function.name,
+                                    arguments: call.function.arguments,
+                                },
+                            })
+                            .collect()
+                    }),
                 }
             })
             .collect();
+
+        let tools = req.tools.map(|t| {
+            t.into_iter()
+                .map(convert_openai_tool_to_ollama)
+                .collect()
+        });
 
         OllamaChatRequest {
             model: req.model,
@@ -39,6 +69,7 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
             max_tokens: req.max_tokens,
             keep_alive: req.keep_alive,
             options: crate::server::defaults::default_model_options(),
+            tools,
         }
     }
 }
@@ -91,6 +122,7 @@ impl From<OllamaChatResponse> for OpenAiChatResponse {
                 message: OpenAiMessage {
                     role: format!("{:?}", resp.message.role).to_lowercase(),
                     content: OpenAiContent::Text(resp.message.content),
+                    tool_calls: None,
                 },
                 finish_reason: if resp.done { "stop" } else { "length" }.to_string(),
             }],
@@ -150,12 +182,15 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
             messages: vec![OpenAiMessage {
                 role: "user".to_string(),
                 content: OpenAiContent::Text(req.prompt),
+                tool_calls: None,
             }],
             stream: req.stream,
             temperature: req.temperature,
             top_p: req.top_p,
             max_tokens: req.max_tokens,
             keep_alive: req.keep_alive,
+            tools: None,
+            tool_choice: None,
         }
     }
 }

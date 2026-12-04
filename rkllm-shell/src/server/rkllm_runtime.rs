@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rkllm_api_sys::{
-    rkllm_createDefaultParam, rkllm_destroy, rkllm_init, rkllm_run,
+    rkllm_createDefaultParam, rkllm_destroy, rkllm_init, rkllm_run, rkllm_set_function_tools,
     LLMCallState, LLMCallState_RKLLM_RUN_ERROR, LLMCallState_RKLLM_RUN_FINISH,
     LLMCallState_RKLLM_RUN_NORMAL, LLMCallState_RKLLM_RUN_WAITING, LLMHandle,
     RKLLMCallback, RKLLMInferMode_RKLLM_INFER_GENERATE, RKLLMInferParam, RKLLMInput,
@@ -103,6 +103,8 @@ impl RkllmModel {
     pub fn run_inference(
         &self,
         messages: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
         let combined_msg = messages.join("\n");
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -113,15 +115,22 @@ impl RkllmModel {
         // Box the sender and capture its address as usize.
         let tx_ptr_usize = Box::into_raw(Box::new(tx)) as usize;
 
+        let role_cstr = role.map(|r| CString::new(r).expect("CString::new failed"));
+
         tokio::task::spawn_blocking(move || {
             // Restore typed pointers inside the blocking thread.
             let handle = handle_usize as LLMHandle;
             let sender_ptr = tx_ptr_usize as *mut ::std::os::raw::c_void;
 
+            let role_ptr = role_cstr
+                .as_ref()
+                .map(|c| c.as_ptr())
+                .unwrap_or(std::ptr::null());
+
             let msgs_cstr = CString::new(combined_msg).expect("CString::new failed");
             let mut rkllm_input = RKLLMInput {
-                role: std::ptr::null(),
-                enable_thinking: false,
+                role: role_ptr,
+                enable_thinking,
                 input_type: RKLLMInputType_RKLLM_INPUT_PROMPT,
                 __bindgen_anon_1: RKLLMInput__bindgen_ty_1 {
                     prompt_input: msgs_cstr.as_ptr(),
@@ -154,9 +163,28 @@ impl RkllmModel {
             }
             // msgs_cstr kept alive until here (past the rkllm_run call).
             drop(msgs_cstr);
+            drop(role_cstr);
         });
 
         rx
+    }
+
+    /// Sets function calling tools for this model instance.
+    /// Should be called before run_inference when tools are needed.
+    pub fn set_function_tools(
+        &self,
+        system_prompt: &str,
+        tools: &str,
+        tool_response_str: &str,
+    ) -> i32 {
+        unsafe {
+            rkllm_set_function_tools(
+                self.handle.as_llm_handle(),
+                system_prompt.as_ptr() as *const ::std::os::raw::c_char,
+                tools.as_ptr() as *const ::std::os::raw::c_char,
+                tool_response_str.as_ptr() as *const ::std::os::raw::c_char,
+            )
+        }
     }
 
     /// Runs multimodal inference with text prompt and base64-encoded images.
@@ -165,6 +193,8 @@ impl RkllmModel {
         &self,
         prompt: String,
         images_base64: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
 
@@ -176,13 +206,24 @@ impl RkllmModel {
         let handle_usize = self.handle.as_llm_handle() as usize;
         let tx_ptr_usize = Box::into_raw(Box::new(tx)) as usize;
 
+        let role_cstr = role.map(|r| CString::new(r).expect("CString::new failed"));
+
         tokio::task::spawn_blocking(move || {
             let handle = handle_usize as LLMHandle;
             let sender_ptr = tx_ptr_usize as *mut ::std::os::raw::c_void;
 
+            let role_ptr = role_cstr
+                .as_ref()
+                .map(|c| c.as_ptr())
+                .unwrap_or(std::ptr::null());
+
             // Build multimodal input using the vision encoder
             let mut rkllm_input = match build_multimodal_input(&prompt, &images_base64, vision_encoder.as_ref()) {
-                Ok(input) => input,
+                Ok(mut input) => {
+                    input.role = role_ptr;
+                    input.enable_thinking = enable_thinking;
+                    input
+                },
                 Err(e) => {
                     eprintln!("Failed to build multimodal input: {}", e);
                     // Clean up sender on error
@@ -329,6 +370,20 @@ impl RkllmRuntime {
         join.abort_handle()
     }
 
+    /// Detect context length from model filename (e.g., "ctx8192" -> 8192)
+    fn detect_context_len_from_model_name(model_name: &str) -> i32 {
+        let lower = model_name.to_lowercase();
+        // Look for patterns like ctx8192, ctx4096, ctx2048, etc.
+        for part in lower.split(['-', '_', '.']) {
+            if part.starts_with("ctx") {
+                if let Ok(len) = part[3..].parse::<i32>() {
+                    return len;
+                }
+            }
+        }
+        0
+    }
+
     /// Runs `rkllm_init` in a blocking thread so the tokio executor is not
     /// stalled by the (potentially long) model-loading operation.
     async fn init_model_async(
@@ -348,6 +403,10 @@ impl RkllmRuntime {
         let max_new_tokens = options.num_predict;
         let max_context_len = options.num_ctx;
 
+        // Try to detect context length from model filename (e.g., "ctx8192")
+        let detected_ctx = Self::detect_context_len_from_model_name(model_name);
+        let final_ctx_len = if detected_ctx > 0 { detected_ctx } else { max_context_len };
+
         let result = tokio::task::spawn_blocking(move || {
             let model_path_cstr =
                 CString::new(model_path).expect("CString::new failed");
@@ -361,7 +420,7 @@ impl RkllmRuntime {
             param.frequency_penalty = 0.0;
             param.presence_penalty = 0.0;
             param.max_new_tokens = max_new_tokens;
-            param.max_context_len = max_context_len;
+            param.max_context_len = final_ctx_len;
             param.skip_special_token = true;
             param.extend_param.base_domain_id = 0;
             param.extend_param.embed_flash = 1;
@@ -588,16 +647,24 @@ impl RkllmModelHandle {
 
 #[async_trait]
 impl ModelHandle for RkllmModelHandle {
-    fn run_inference(&self, messages: Vec<String>) -> tokio::sync::mpsc::UnboundedReceiver<String> {
-        self.inner.run_inference(messages)
+    fn run_inference(
+        &self,
+        messages: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+        self.inner.run_inference(messages, role, enable_thinking)
     }
 
     fn run_multimodal_inference(
         &self,
         prompt: String,
         images: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
-        self.inner.run_multimodal_inference(prompt, images)
+        self.inner
+            .run_multimodal_inference(prompt, images, role, enable_thinking)
     }
 
     fn keep_alive(&self) -> Duration {
@@ -609,7 +676,7 @@ impl ModelHandle for RkllmModelHandle {
             key: self.model_key.clone(),
             model_path: self.model_path.clone(),
             quantization: "W4A16".to_string(), // Default quantization
-            size_bytes: 1024 * 1024 * 500,    // Estimated size
+            size_bytes: 1024 * 1024 * 500,     // Estimated size
             loaded_at: std::time::SystemTime::now(),
         }
     }
