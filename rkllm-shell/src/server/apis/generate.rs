@@ -64,7 +64,7 @@ pub async fn generate_completion(
         messages.join("\n")
     };
 
-    let rx = model.run_inference(vec![prompt.clone()]);
+    let rx = model.run_inference(vec![prompt.clone()], Some("user".to_string()), false);
     log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;

@@ -107,12 +107,14 @@ pub async fn generate_chat_completion(
     log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
+    let enable_thinking = false;
+    let role = Some("user".to_string());
 
     // Use multimodal inference if images are present
     let rx = if images.is_empty() {
-        model.run_inference(vec![prompt])
+        model.run_inference(vec![prompt], role.clone(), enable_thinking)
     } else {
-        model.run_multimodal_inference(prompt, images)
+        model.run_multimodal_inference(prompt, images, role.clone(), enable_thinking)
     };
 
     if stream_mode {
@@ -127,6 +129,7 @@ pub async fn generate_chat_completion(
                     content: token,
                     thunking: None,
                     images: None,
+                    tool_calls: None,
                 },
                 done_reason: String::new(),
                 done: false,
@@ -146,6 +149,7 @@ pub async fn generate_chat_completion(
                     content: String::new(),
                     thunking: None,
                     images: None,
+                    tool_calls: None,
                 },
                 done_reason: "stop".to_string(),
                 done: true,
@@ -171,6 +175,7 @@ pub async fn generate_chat_completion(
                 content: response_text,
                 thunking: None,
                 images: None,
+                tool_calls: None,
             },
             done_reason: "stop".to_string(),
             done: true,
@@ -214,6 +219,7 @@ pub async fn openai_chat_completions(
                 content,
                 thunking: None,
                 images,
+                tool_calls: None,
             }
         })
         .collect();
@@ -239,6 +245,7 @@ pub async fn openai_chat_completions(
             top_k: default_top_k(),
             min_p: default_min_p(),
         },
+        tools: None,
     };
 
     let model = state
@@ -248,7 +255,7 @@ pub async fn openai_chat_completions(
         .map_err(axum::response::ErrorResponse::from)?;
 
     let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
-    let rx = model.run_inference(ollama_msgs);
+    let rx = model.run_inference(ollama_msgs, None, false);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
     let completion_id = format!("chatcmpl-{}", uuid_simple());
@@ -319,6 +326,7 @@ pub async fn openai_chat_completions(
                 message: OpenAiMessage {
                     role: "assistant".to_string(),
                     content: OpenAiContent::Text(response_text),
+                    tool_calls: None,
                 },
                 finish_reason: "stop".to_string(),
             }],
