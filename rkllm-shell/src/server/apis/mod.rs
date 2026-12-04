@@ -15,3 +15,5 @@ mod generate_test;
 mod models_test;
 #[cfg(test)]
 mod agent_test;
+#[cfg(test)]
+mod translate_test;
