@@ -370,6 +370,20 @@ impl RkllmRuntime {
         join.abort_handle()
     }
 
+    /// Detect context length from model filename (e.g., "ctx8192" -> 8192)
+    fn detect_context_len_from_model_name(model_name: &str) -> i32 {
+        let lower = model_name.to_lowercase();
+        // Look for patterns like ctx8192, ctx4096, ctx2048, etc.
+        for part in lower.split(['-', '_', '.']) {
+            if part.starts_with("ctx") {
+                if let Ok(len) = part[3..].parse::<i32>() {
+                    return len;
+                }
+            }
+        }
+        0
+    }
+
     /// Runs `rkllm_init` in a blocking thread so the tokio executor is not
     /// stalled by the (potentially long) model-loading operation.
     async fn init_model_async(
@@ -389,6 +403,10 @@ impl RkllmRuntime {
         let max_new_tokens = options.num_predict;
         let max_context_len = options.num_ctx;
 
+        // Try to detect context length from model filename (e.g., "ctx8192")
+        let detected_ctx = Self::detect_context_len_from_model_name(model_name);
+        let final_ctx_len = if detected_ctx > 0 { detected_ctx } else { max_context_len };
+
         let result = tokio::task::spawn_blocking(move || {
             let model_path_cstr =
                 CString::new(model_path).expect("CString::new failed");
@@ -402,7 +420,7 @@ impl RkllmRuntime {
             param.frequency_penalty = 0.0;
             param.presence_penalty = 0.0;
             param.max_new_tokens = max_new_tokens;
-            param.max_context_len = max_context_len;
+            param.max_context_len = final_ctx_len;
             param.skip_special_token = true;
             param.extend_param.base_domain_id = 0;
             param.extend_param.embed_flash = 1;
