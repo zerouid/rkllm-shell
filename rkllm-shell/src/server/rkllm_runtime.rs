@@ -199,12 +199,18 @@ impl RkllmModel {
         tools: &str,
         tool_response_str: &str,
     ) -> i32 {
+        // CString::new() adds the required null terminator for C FFI calls.
+        // Using &str::as_ptr() directly would read past the buffer → segfault.
+        let system_prompt_cstr = CString::new(system_prompt).expect("CString::new failed");
+        let tools_cstr = CString::new(tools).expect("CString::new failed");
+        let tool_response_cstr = CString::new(tool_response_str).expect("CString::new failed");
+
         unsafe {
             rkllm_set_function_tools(
                 self.handle.as_llm_handle(),
-                system_prompt.as_ptr() as *const ::std::os::raw::c_char,
-                tools.as_ptr() as *const ::std::os::raw::c_char,
-                tool_response_str.as_ptr() as *const ::std::os::raw::c_char,
+                system_prompt_cstr.as_ptr(),
+                tools_cstr.as_ptr(),
+                tool_response_cstr.as_ptr(),
             )
         }
     }

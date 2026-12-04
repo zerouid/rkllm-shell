@@ -133,7 +133,10 @@ pub async fn generate_chat_completion(
 
     // Set function calling tools on the model before inference (if any tools provided)
     if !tools_json.is_empty() {
-        let _ = model.set_function_tools(&system_prompt, &tools_json, "");
+        // tool_response_str is a format string for tool result messages.
+        // Qwen3.5 uses: <function_results>\n<result name="...">\n{content}\n</result>\n</function_results>\n
+        let tool_response_str = "\n\n<function_results>\n<result name=\"{name}\">\n{result}\n</result>\n</function_results>\n";
+        let _ = model.set_function_tools(&system_prompt, &tools_json, tool_response_str);
     }
 
     // Build per-run sampling params from request options
@@ -349,7 +352,10 @@ pub async fn openai_chat_completions(
 
     // Set function calling tools on the model before inference (if any tools provided)
     if !tools_json.is_empty() {
-        let _ = model.set_function_tools(&system_prompt, &tools_json, "");
+        // tool_response_str is a format string for tool result messages.
+        // Qwen3.5 uses: <function_results>\n<result name="...">\n{content}\n</result>\n</function_results>\n
+        let tool_response_str = "\n\n<function_results>\n<result name=\"{name}\">\n{result}\n</result>\n</function_results>\n";
+        let _ = model.set_function_tools(&system_prompt, &tools_json, tool_response_str);
     }
 
     let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
