@@ -51,3 +51,13 @@ Files changed:
 3. Push branch to origin
 4. Open a Pull Request against `main`
 5. Do not merge directly to `main` without review
+## External Resources Reference
+
+When making code changes that reference external resources, document them here so future agents understand the dependencies and integration points.
+
+| Resource | Location | Used By | Purpose |
+|----------|----------|---------|---------|
+| Rockchip RKLLM Runtime | `rkllm-api-sys/vendor/include/rkllm.h` | `rkllm-shell/src/server/rkllm_runtime.rs` | FFI bindings for `rkllm_init`, `rkllm_run`, `rkllm_destroy`, `rkllm_set_function_tools`, `RKLLMInput`, `RKLLMInferParam`, `RKLLMSamplingParam`, `RKLLMResult`, `RKLLMCallback` |
+| Rockchip rknn-llm reference server | https://github.com/airockchip/rknn-llm/blob/main/examples/rkllm_server_demo/rkllm_server/gradio_server.py | Design reference | Reference implementation for RKLLM server integration (chat template, sampling params, CPU affinity, callback pattern) |
+| Hugging Face Hub | `hf-hub` crate | `rkllm-shell/src/server/apis/models.rs` | Model download via `hf_hub::api::sync::Api` |
+| Qwen3.5 Chat Template | https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/chat_template.jinja | `rkllm-shell/src/server/apis/chat.rs` | Reference for Qwen ChatML format (`lang{role}\n{content}lang\n`), tool calling XML format (`<function=name>\n

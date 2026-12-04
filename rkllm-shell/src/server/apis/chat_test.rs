@@ -2,7 +2,8 @@
 //! including Qwen ChatML crash-fix verification and tool calling.
 
 use super::chat::{
-    build_ollama_messages, build_prompt_from_messages, extract_tool_calls, is_qwen_model,
+    build_ollama_messages, build_prompt_from_messages, extract_function_args, extract_tool_calls,
+    is_qwen_model, strip_thinking_tags,
 };
 use crate::server::api_models::ollama::{
     ChatCompletionRequest, ChatCompletionRequestMessage, OllamaTool, OllamaToolCall, OllamaToolFunction, Role,

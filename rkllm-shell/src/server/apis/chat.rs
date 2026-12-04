@@ -41,87 +41,6 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
     images
 }
 
-/// Extract tool calls from generated model text.
-///
-/// The model may emit tool calls in various formats depending on the chat
-/// template. This handles:
-///   - Qwen ChatML: `langassistant\n<tool_call>...lang\n` with embedded JSON tool calls
-///   - Generic: `<|tool_call|>{...}</|tool_call|>` or raw JSON array
-///   - OpenAI: raw JSON array of `{"name": "...", "arguments": {...}}`
-pub(crate) fn extract_tool_calls(text: &str) -> Option<Vec<OllamaToolCall>> {
-    // Try to find a JSON array of tool calls
-    let trimmed = text.trim();
-
-    // Look for <|tool_call|>...</|tool_call|> blocks
-    if trimmed.contains("<|tool_call|>") {
-        let mut calls = Vec::new();
-        let mut remaining = trimmed;
-        while let Some(start) = remaining.find("<|tool_call|>") {
-            let after_start = &remaining[start + "<|tool_call|>".len()..];
-            if let Some(end) = after_start.find("</|tool_call|>") {
-                let payload = &after_start[..end];
-                if let Ok(value) = serde_json::from_str::<Value>(payload) {
-                    if let Some(call) = parse_single_tool_call(&value) {
-                        calls.push(call);
-                    }
-                }
-                remaining = &after_start[end + "</|tool_call|>".len()..];
-            } else {
-                break;
-            }
-        }
-        if !calls.is_empty() {
-            return Some(calls);
-        }
-    }
-
-    // Try parsing the entire trimmed text as a JSON array of tool calls
-    if let Ok(array) = serde_json::from_str::<Vec<Value>>(trimmed) {
-        let mut calls = Vec::new();
-        for value in array {
-            if let Some(call) = parse_single_tool_call(&value) {
-                calls.push(call);
-            }
-        }
-        if !calls.is_empty() {
-            return Some(calls);
-        }
-    }
-
-    // Try parsing as a single JSON object tool call
-    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-        if let Some(call) = parse_single_tool_call(&value) {
-            return Some(vec![call]);
-        }
-    }
-
-    None
-}
-
-/// Parse a single JSON value into an OllamaToolCall if it has the expected shape.
-fn parse_single_tool_call(value: &Value) -> Option<OllamaToolCall> {
-    let name = value.get("name")?.as_str()?.to_string();
-    let arguments = value
-        .get("arguments")
-        .and_then(|v| serde_json::to_string(v).ok())
-        .unwrap_or_else(|| "{}".to_string());
-    let id = value
-        .get("id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    Some(OllamaToolCall {
-        id: if id.is_empty() {
-            format!("call_{}", uuid_simple())
-        } else {
-            id
-        },
-        r#type: "function".to_string(),
-        function: OllamaToolCallFunction { name, arguments },
-    })
-}
-
 /// Detect if a model name indicates a Qwen model that uses ChatML format
 pub(crate) fn is_qwen_model(model: &str) -> bool {
     let model_lower = model.to_lowercase();
@@ -599,4 +518,171 @@ pub(crate) fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], m
 /// Tiny pseudo-UUID using the current timestamp nanos (no uuid crate needed).
 fn uuid_simple() -> String {
     format!("{:x}", Utc::now().timestamp_nanos_opt().unwrap_or(0))
+}
+
+/// Extract tool calls from generated model text.
+///
+/// The model may emit tool calls in various formats depending on the chat
+/// template. This handles:
+///   - Qwen3.5 XML format: function call blocks with open/close tags
+///   - Generic: pipe-delimited tool call blocks or raw JSON array
+///   - OpenAI: raw JSON array of name/arguments objects
+///   - Qwen thinking tags: strips think/answer reasoning wrappers
+pub(crate) fn extract_tool_calls(text: &str) -> Option<Vec<OllamaToolCall>> {
+    let trimmed = text.trim();
+
+    // Strip Qwen thinking wrappers (think/answer) if present
+    let content = strip_thinking_tags(trimmed);
+
+    // Look for Qwen3.5 XML tool call blocks
+    if content.contains("<function=") {
+        let mut calls = Vec::new();
+        let mut remaining = content;
+        while let Some(start) = remaining.find("<function=") {
+            let after_open = &remaining[start + "<function=".len()..];
+            if let Some(gt) = after_open.find('>') {
+                let name = after_open[..gt].trim();
+                let after_tag = &after_open[gt + 1..];
+                let close_tag = format!("</{}>", name);
+                if let Some(end) = after_tag.find(&close_tag) {
+                    let args_str = &after_tag[..end];
+                    let args = extract_function_args(args_str);
+                    calls.push(OllamaToolCall {
+                        id: format!("call_{}", uuid_simple()),
+                        r#type: "function".to_string(),
+                        function: OllamaToolCallFunction {
+                            name: name.to_string(),
+                            arguments: args,
+                        },
+                    });
+                    remaining = &after_tag[end + close_tag.len()..];
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        if !calls.is_empty() {
+            return Some(calls);
+        }
+    }
+
+    // Look for pipe-delimited tool call blocks
+    if trimmed.contains("<|tool_call|>") {
+        let mut calls = Vec::new();
+        let mut remaining = trimmed;
+        while let Some(start) = remaining.find("<|tool_call|>") {
+            let after_start = &remaining[start + "<|tool_call|>".len()..];
+            if let Some(end) = after_start.find("</|tool_call|>") {
+                let payload = &after_start[..end];
+                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                    if let Some(call) = parse_single_tool_call(&value) {
+                        calls.push(call);
+                    }
+                }
+                remaining = &after_start[end + "</|tool_call|>".len()..];
+            } else {
+                break;
+            }
+        }
+        if !calls.is_empty() {
+            return Some(calls);
+        }
+    }
+
+    // Try parsing the entire trimmed text as a JSON array of tool calls
+    if let Ok(array) = serde_json::from_str::<Vec<Value>>(trimmed) {
+        let mut calls = Vec::new();
+        for value in array {
+            if let Some(call) = parse_single_tool_call(&value) {
+                calls.push(call);
+            }
+        }
+        if !calls.is_empty() {
+            return Some(calls);
+        }
+    }
+
+    // Try parsing as a single JSON object tool call
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(call) = parse_single_tool_call(&value) {
+            return Some(vec![call]);
+        }
+    }
+
+    None
+}
+
+/// Extract function arguments from Qwen3.5 XML format.
+pub(crate) fn extract_function_args(args_str: &str) -> String {
+    use serde_json::Value;
+    let mut result = serde_json::Map::new();
+    let mut remaining = args_str;
+
+    let open_tag_bytes: [u8; 12] = [60, 112, 97, 114, 97, 109, 101, 116, 101, 114, 61, 34];
+    let open_tag: &str = std::str::from_utf8(&open_tag_bytes).unwrap();
+    while !remaining.is_empty() {
+        if let Some(param_start) = remaining.find(open_tag) {
+            let after_open = &remaining[param_start + open_tag.len()..];
+            if let Some(gt) = after_open.find('>') {
+                let param_name = std::str::from_utf8(&after_open.as_bytes()[..gt]).unwrap().trim();
+                let after_tag = &after_open[gt + 1..];
+                let close_tag = format!("</{}>", param_name);
+                if let Some(end) = after_tag.find(&close_tag) {
+                    let value_str = after_tag[..end].trim();
+                    let parsed: Value = if value_str.starts_with('{') || value_str.starts_with('[') {
+                        serde_json::from_str(value_str).unwrap_or(Value::String(value_str.to_string()))
+                    } else {
+                        Value::String(value_str.to_string())
+                    };
+                    result.insert(param_name.to_string(), parsed);
+                    remaining = &after_tag[end + close_tag.len()..];
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    serde_json::to_string(&Value::Object(result)).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Strip Qwen thinking wrappers from generated text.
+/// Qwen3 models may wrap reasoning in think/answer tags.
+pub(crate) fn strip_thinking_tags(text: &str) -> &str {
+    if let Some(answer_idx) = text.find("answer
+") {
+        let after_answer = &text[answer_idx + "answer
+".len()..];
+        return after_answer;
+    }
+    text
+}
+
+/// Parse a single JSON value into an OllamaToolCall if it has the expected shape.
+fn parse_single_tool_call(value: &Value) -> Option<OllamaToolCall> {
+    let name = value.get("name")?.as_str()?.to_string();
+    let arguments = value
+        .get("arguments")
+        .and_then(|v| serde_json::to_string(v).ok())
+        .unwrap_or_else(|| "{}".to_string());
+    let id = value
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Some(OllamaToolCall {
+        id: if id.is_empty() {
+            format!("call_{}", uuid_simple())
+        } else {
+            id
+        },
+        r#type: "function".to_string(),
+        function: OllamaToolCallFunction { name, arguments },
+    })
 }
