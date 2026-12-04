@@ -47,6 +47,26 @@ pub(crate) fn is_qwen_model(model: &str) -> bool {
     model_lower.contains("qwen")
 }
 
+pub(crate) fn build_qwen35_tools_system_prompt(tools_json: &str, user_system_prompt: &str) -> String {
+    let mut result = String::new();
+    result.push_str("# Tools\n\n");
+    result.push_str("You have access to the following functions:\n\n");
+    result.push_str("<tools>\n");
+    result.push_str(tools_json);
+    result.push_str("\n</tools>\n\n");
+    result.push_str("To call a function, reply with XML:\n\n");
+    result.push_str("<function=function_name>\n");
+    result.push_str("<parameter=param_name>\n");
+    result.push_str("value\n");
+    result.push_str("</parameter>\n");
+    result.push_str("</function>\n\n");
+    if !user_system_prompt.is_empty() {
+        result.push_str(user_system_prompt);
+        result.push_str("\n");
+    }
+    result
+}
+
 /// Build prompt string from messages using the appropriate chat template for the model
 pub(crate) fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
     if is_qwen_model(model) {
@@ -106,13 +126,6 @@ pub async fn generate_chat_completion(
 
     // Extract images from messages
     let images = extract_images(&request.messages);
-    // Build prompt from messages using model-appropriate chat template
-    let prompt = build_prompt_from_messages(&request.messages, &request.model);
-    log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
-    let model_name = request.model.clone();
-    let stream_mode = request.stream;
-    let enable_thinking = false;
-    let role = Some("user".to_string());
 
     // Extract system prompt from messages for function calling tools
     let system_prompt: String = request
@@ -131,13 +144,36 @@ pub async fn generate_chat_completion(
         None => String::new(),
     };
 
-    // Set function calling tools on the model before inference (if any tools provided)
+    // Build enhanced system prompt with tools definition (Qwen3.5 format)
+    let enhanced_system_prompt = if !tools_json.is_empty() {
+        build_qwen35_tools_system_prompt(&tools_json, &system_prompt)
+    } else {
+        system_prompt.clone()
+    };
+
+    // Clone messages and update system message content with tools-enhanced prompt
+    let mut modified_messages = request.messages.clone();
     if !tools_json.is_empty() {
-        // tool_response_str is a format string for tool result messages.
-        // Qwen3.5 uses: <function_results>\n<result name="...">\n{content}\n</result>\n</function_results>\n
-        let tool_response_str = "\n\n<function_results>\n<result name=\"{name}\">\n{result}\n</result>\n</function_results>\n";
-        let _ = model.set_function_tools(&system_prompt, &tools_json, tool_response_str);
+        if let Some(sys_msg) = modified_messages.iter_mut().find(|m| m.role == Role::System) {
+            sys_msg.content = enhanced_system_prompt.clone();
+        } else {
+            modified_messages.insert(0, ChatCompletionRequestMessage {
+                role: Role::System,
+                content: enhanced_system_prompt.clone(),
+                thunking: None,
+                images: None,
+                tool_calls: None,
+            });
+        }
     }
+
+    // Build prompt from messages using model-appropriate chat template
+    let prompt = build_prompt_from_messages(&modified_messages, &request.model);
+    log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
+    let model_name = request.model.clone();
+    let stream_mode = request.stream;
+    let enable_thinking = false;
+    let role = Some("user".to_string());
 
     // Build per-run sampling params from request options
     let sampling = RKLLMSamplingParam {
@@ -243,9 +279,9 @@ pub async fn generate_chat_completion(
                 content,
                 thunking: None,
                 images: None,
-                tool_calls,
+                tool_calls: tool_calls.clone(),
             },
-            done_reason: "stop".to_string(),
+            done_reason: if tool_calls.is_some() { "tool_calls".to_string() } else { "stop".to_string() },
             done: true,
         };
         Ok(Json(response).into_response())
@@ -277,7 +313,10 @@ pub async fn openai_chat_completions(
         .messages
         .iter()
         .map(|m| {
-            let (content, images) = extract_content_and_images(m.content.clone());
+            let (content, images) = match m.content.clone() {
+                Some(c) => extract_content_and_images(c),
+                None => (String::new(), None),
+            };
             Msg {
                 role: match m.role.as_str() {
                     "system" => Role::System,
@@ -350,15 +389,30 @@ pub async fn openai_chat_completions(
         None => String::new(),
     };
 
-    // Set function calling tools on the model before inference (if any tools provided)
+    // Build enhanced system prompt with tools definition (Qwen3.5 format)
+    let enhanced_system_prompt = if !tools_json.is_empty() {
+        build_qwen35_tools_system_prompt(&tools_json, &system_prompt)
+    } else {
+        system_prompt.clone()
+    };
+
+    // Clone messages and update system message content with tools-enhanced prompt
+    let mut modified_messages = internal.messages.clone();
     if !tools_json.is_empty() {
-        // tool_response_str is a format string for tool result messages.
-        // Qwen3.5 uses: <function_results>\n<result name="...">\n{content}\n</result>\n</function_results>\n
-        let tool_response_str = "\n\n<function_results>\n<result name=\"{name}\">\n{result}\n</result>\n</function_results>\n";
-        let _ = model.set_function_tools(&system_prompt, &tools_json, tool_response_str);
+        if let Some(sys_msg) = modified_messages.iter_mut().find(|m| m.role == Role::System) {
+            sys_msg.content = enhanced_system_prompt.clone();
+        } else {
+            modified_messages.insert(0, ChatCompletionRequestMessage {
+                role: Role::System,
+                content: enhanced_system_prompt.clone(),
+                thunking: None,
+                images: None,
+                tool_calls: None,
+            });
+        }
     }
 
-    let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
+    let ollama_msgs = build_ollama_messages(&modified_messages, &internal.model);
 
     // Build per-run sampling params from request options
     let sampling = RKLLMSamplingParam {
@@ -464,6 +518,8 @@ pub async fn openai_chat_completions(
             (response_text, None)
         };
 
+        let has_tool_calls = tool_calls.is_some();
+
         let response = OpenAiChatResponse {
             id: completion_id,
             object: "chat.completion".to_string(),
@@ -473,10 +529,10 @@ pub async fn openai_chat_completions(
                 index: 0,
                 message: OpenAiMessage {
                     role: "assistant".to_string(),
-                    content: OpenAiContent::Text(content),
+                    content: if has_tool_calls { None } else { Some(OpenAiContent::Text(content)) },
                     tool_calls,
                 },
-                finish_reason: "stop".to_string(),
+                finish_reason: if has_tool_calls { "tool_calls".to_string() } else { "stop".to_string() },
             }],
             usage: OpenAiUsage {
                 prompt_tokens: 0,
@@ -549,7 +605,7 @@ pub(crate) fn extract_tool_calls(text: &str) -> Option<Vec<OllamaToolCall>> {
             if let Some(gt) = after_open.find('>') {
                 let name = after_open[..gt].trim();
                 let after_tag = &after_open[gt + 1..];
-                let close_tag = format!("</{}>", name);
+                let close_tag = "</function>";
                 if let Some(end) = after_tag.find(&close_tag) {
                     let args_str = &after_tag[..end];
                     let args = extract_function_args(args_str);
@@ -634,7 +690,7 @@ pub(crate) fn extract_function_args(args_str: &str) -> String {
             if let Some(gt) = after_open.find('>') {
                 let param_name = std::str::from_utf8(&after_open.as_bytes()[..gt]).unwrap().trim();
                 let after_tag = &after_open[gt + 1..];
-                let close_tag = format!("</{}>", param_name);
+                let close_tag = "</parameter>";
                 if let Some(end) = after_tag.find(&close_tag) {
                     let value_str = after_tag[..end].trim();
                     let parsed: Value = if value_str.starts_with('{') || value_str.starts_with('[') {

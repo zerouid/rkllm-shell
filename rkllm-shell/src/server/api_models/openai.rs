@@ -50,7 +50,7 @@ pub struct OpenAiImageUrl {
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
 pub struct OpenAiMessage {
     pub role: String,
-    pub content: OpenAiContent,
+    pub content: Option<OpenAiContent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<OpenAiToolCall>>,
 }

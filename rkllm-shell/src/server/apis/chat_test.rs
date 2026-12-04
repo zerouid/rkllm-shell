@@ -2,8 +2,8 @@
 //! including Qwen ChatML crash-fix verification and tool calling.
 
 use super::chat::{
-    build_ollama_messages, build_prompt_from_messages, extract_function_args, extract_tool_calls,
-    is_qwen_model, strip_thinking_tags,
+    build_qwen35_tools_system_prompt, build_ollama_messages, build_prompt_from_messages,
+    extract_function_args, extract_tool_calls, is_qwen_model, strip_thinking_tags,
 };
 use crate::server::api_models::ollama::{
     ChatCompletionRequest, ChatCompletionRequestMessage, OllamaTool, OllamaToolCall, OllamaToolFunction, Role,
@@ -292,12 +292,39 @@ mod tests {
             assert_eq!(calls[0].function.name, "get_weather");
         }
     }
-}
+
+    #[test]
+    fn test_strip_thinking_tags_qwen35() {
+        // Qwen3.5: ...\n reasoning ...\n答\n content
+        let text = "...\nLet me think about this...\n答\nThe memory usage is 4GB";
+        assert_eq!(strip_thinking_tags(text), "The memory usage is 4GB");
+
+        // Qwen3.5 with reasoning end tag only
+        let text = "...\nReasoning here...\n...\nFinal answer";
+        assert_eq!(strip_thinking_tags(text), "Final answer");
+
+        // No thinking tags - unchanged
+        assert_eq!(strip_thinking_tags("Hello world"), "Hello world");
+
+        // English answer tag
+        let text = "think\nreasoning\nanswer\nFinal response";
+        assert_eq!(strip_thinking_tags(text), "Final response");
+    }
+
+    #[test]
+    fn test_extract_function_args_empty() {
+        // Empty parameters
+        let args = "";
+        let result = extract_function_args(args);
+        assert_eq!(result, "{}");
+    }
+
+} // mod tests
 
 #[cfg(test)]
-mod integration_tests {
-    use super::*;
-    use crate::server::{AppState, rkllm_runtime::RkllmRuntime};
+    mod integration_tests {
+        use super::*;
+        use crate::server::{AppState, rkllm_runtime::RkllmRuntime};
 
     async fn create_test_app_state() -> AppState {
         let config = Arc::new(test_config());
