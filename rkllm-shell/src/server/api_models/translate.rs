@@ -9,7 +9,7 @@ use crate::server::api_models::{
 };
 
 /// Convert OpenAI Tool to Ollama Tool
-fn convert_openai_tool_to_ollama(tool: OpenAiTool) -> OllamaTool {
+pub(crate) fn convert_openai_tool_to_ollama(tool: OpenAiTool) -> OllamaTool {
     OllamaTool {
         r#type: tool.r#type,
         function: OllamaToolFunction {
@@ -216,7 +216,7 @@ pub fn ollama_embed_to_openai(resp: OllamaEmbedResponse) -> serde_json::Value {
 }
 
 /// Shared role mapping helper
-pub fn openai_role_to_ollama(role: &str) -> Role {
+pub(crate) fn openai_role_to_ollama(role: &str) -> Role {
     match role {
         "system" => Role::System,
         "user" => Role::User,

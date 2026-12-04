@@ -17,7 +17,7 @@ use crate::server::{
 };
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
-fn is_qwen_model(model: &str) -> bool {
+pub(crate) fn is_qwen_model(model: &str) -> bool {
     let model_lower = model.to_lowercase();
     model_lower.contains("qwen")
 }

@@ -38,13 +38,13 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
 }
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
-fn is_qwen_model(model: &str) -> bool {
+pub(crate) fn is_qwen_model(model: &str) -> bool {
     let model_lower = model.to_lowercase();
     model_lower.contains("qwen")
 }
 
 /// Build prompt string from messages using the appropriate chat template for the model
-fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
+pub(crate) fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
     if is_qwen_model(model) {
         // Qwen models use ChatML format: lang{role}\n{content}lang\n
         messages
@@ -344,7 +344,7 @@ pub async fn openai_chat_completions(
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> Vec<String> {
+pub(crate) fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> Vec<String> {
     if is_qwen_model(model) {
         // Qwen models use ChatML format
         messages
