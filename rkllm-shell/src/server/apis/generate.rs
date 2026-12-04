@@ -42,18 +42,18 @@ pub async fn generate_completion(
         .map_err(axum::response::ErrorResponse::from)?;
 
     // Build the prompt string using model-appropriate chat template.
-    // Qwen models use ChatML format: 角色\ncontent\n
+    // Qwen models use ChatML format: lang{role}\n{content}lang\n
     let prompt = if is_qwen_model(&request.model) {
         let mut prompt = String::new();
         if let Some(ref sys) = request.system {
-            prompt.push_str("\u{3000}system\u{3001}\n");
+            prompt.push_str("langsystem\n");
             prompt.push_str(sys);
-            prompt.push_str("\n");
+            prompt.push_str("lang\n");
         }
-        prompt.push_str("\u{3000}user\u{3001}\n");
+        prompt.push_str("languser\n");
         prompt.push_str(&request.prompt);
         prompt.push_str("\n");
-        prompt.push_str("\u{3000}assistant\u{3001}\n");
+        prompt.push_str("langassistant\n");
         prompt
     } else {
         let mut messages = Vec::new();
@@ -64,7 +64,8 @@ pub async fn generate_completion(
         messages.join("\n")
     };
 
-    let rx = model.run_inference(vec![prompt]);
+    let rx = model.run_inference(vec![prompt.clone()]);
+    log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
 

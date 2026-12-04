@@ -46,7 +46,7 @@ fn is_qwen_model(model: &str) -> bool {
 /// Build prompt string from messages using the appropriate chat template for the model
 fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
     if is_qwen_model(model) {
-        // Qwen models use ChatML format: <|im_start|>role\ncontent<|im_end|>
+        // Qwen models use ChatML format: lang{role}\n{content}lang\n
         messages
             .iter()
             .map(|m| {
@@ -56,10 +56,10 @@ fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: 
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+                format!("lang{}\n{}lang\n", role, m.content)
             })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("")
             // Add the assistant prefix to trigger generation
             + "<|im_start|>assistant\n"
     } else {
@@ -104,6 +104,7 @@ pub async fn generate_chat_completion(
     let images = extract_images(&request.messages);
     // Build prompt from messages using model-appropriate chat template
     let prompt = build_prompt_from_messages(&request.messages, &request.model);
+    log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
 
@@ -347,7 +348,7 @@ fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str)
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("\u{3000}{}\u{3001}\n{}\n", role,  m.content)
+                format!("lang{}\n{}lang\n", role, m.content)
             })
             .collect()
     } else {
