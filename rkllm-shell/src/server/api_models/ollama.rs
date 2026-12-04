@@ -31,6 +31,24 @@ pub struct ChatCompletionRequestMessage {
     pub thunking: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<OllamaToolCall>>,
+}
+
+/// A single tool call emitted by the model (Ollama-compatible)
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OllamaToolCall {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub r#type: String,
+    pub function: OllamaToolCallFunction,
+}
+
+/// The function called within a tool call (Ollama-compatible)
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OllamaToolCallFunction {
+    pub name: String,
+    pub arguments: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
@@ -49,6 +67,26 @@ pub struct ChatCompletionRequest {
     pub keep_alive: Duration,
     #[serde(default = "default_model_options")]
     pub options: crate::server::ollama_models::ModelOptions,
+    /// Tools available for the model to call
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<OllamaTool>>,
+}
+
+/// A single tool definition (Ollama-compatible)
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OllamaTool {
+    pub r#type: String,
+    pub function: OllamaToolFunction,
+}
+
+/// The function definition within a tool (Ollama-compatible)
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OllamaToolFunction {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
