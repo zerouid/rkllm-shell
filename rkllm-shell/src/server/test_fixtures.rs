@@ -98,12 +98,12 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         messages: vec![
             OpenAiMessage {
                 role: "system".into(),
-                content: OpenAiContent::Text("You are a helpful assistant".into()),
+                content: Some(OpenAiContent::Text("You are a helpful assistant".into())),
                 tool_calls: None,
             },
             OpenAiMessage {
                 role: "user".into(),
-                content: OpenAiContent::Text("Hello".into()),
+                content: Some(OpenAiContent::Text("Hello".into())),
                 tool_calls: None,
             },
         ],
@@ -130,7 +130,7 @@ pub fn openai_chat_request_with_image(model: &str, image_base64: &str) -> OpenAi
         model: model.into(),
         messages: vec![OpenAiMessage {
             role: "user".into(),
-            content: OpenAiContent::Text("Describe this image".into()),
+            content: Some(OpenAiContent::Text("Describe this image".into())),
             tool_calls: None,
         }],
         stream: false,

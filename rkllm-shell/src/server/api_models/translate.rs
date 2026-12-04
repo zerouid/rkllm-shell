@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::server::api_models::{
     ollama::{ChatCompletionRequest as OllamaChatRequest, ChatCompletionRequestMessage as OllamaMessage, ChatCompletionResponse as OllamaChatResponse, GenerateRequest as OllamaGenerateRequest, EmbedResponse as OllamaEmbedResponse, Role, OllamaTool, OllamaToolFunction, OllamaToolCall, OllamaToolCallFunction},
-    openai::{OpenAiChatRequest, OpenAiChatResponse, OpenAiChatChunk, OpenAiStreamChoice, OpenAiDelta, OpenAiChoice, OpenAiUsage, OpenAiMessage, OpenAiContent, OpenAiContentPart, OpenAiTool, OpenAiToolFunction},
+    openai::{OpenAiChatRequest, OpenAiChatResponse, OpenAiChatChunk, OpenAiStreamChoice, OpenAiDelta, OpenAiChoice, OpenAiUsage, OpenAiMessage, OpenAiContent, OpenAiContentPart, OpenAiTool, OpenAiToolFunction, OpenAiToolCall, OpenAiToolCallFunction},
 };
 
 /// Convert OpenAI Tool to Ollama Tool
@@ -27,12 +27,16 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
             .messages
             .into_iter()
             .map(|m| {
-                let (content, images) = extract_content_and_images(m.content);
+                let (content, images) = match m.content {
+                    Some(c) => extract_content_and_images(c),
+                    None => (String::new(), None),
+                };
                 OllamaMessage {
                     role: match m.role.as_str() {
                         "system" => Role::System,
                         "user" => Role::User,
                         "assistant" => Role::Assistant,
+                        "tool" => Role::Tool,
                         _ => Role::User,
                     },
                     content,
@@ -112,6 +116,42 @@ pub fn extract_content_and_images(content: OpenAiContent) -> (String, Option<Vec
 impl From<OllamaChatResponse> for OpenAiChatResponse {
     fn from(resp: OllamaChatResponse) -> Self {
         let completion_id = format!("chatcmpl-{}", Utc::now().timestamp_nanos_opt().unwrap_or(0).abs());
+
+        // If the Ollama response contains tool calls, convert them to OpenAI format
+        // and set content to null per OpenAI spec
+        let (content, tool_calls, finish_reason) = if let Some(tc) = &resp.message.tool_calls {
+            if !tc.is_empty() {
+                let openai_calls: Vec<OpenAiToolCall> = tc
+                    .iter()
+                    .map(|call| OpenAiToolCall {
+                        id: call.id.clone(),
+                        r#type: call.r#type.clone(),
+                        function: OpenAiToolCallFunction {
+                            name: call.function.name.clone(),
+                            arguments: call.function.arguments.clone(),
+                        },
+                    })
+                    .collect();
+                (
+                    None,
+                    Some(openai_calls),
+                    "tool_calls".to_string(),
+                )
+            } else {
+                (
+                    Some(OpenAiContent::Text(resp.message.content.clone())),
+                    None,
+                    if resp.done { "stop" } else { "length" }.to_string(),
+                )
+            }
+        } else {
+            (
+                Some(OpenAiContent::Text(resp.message.content.clone())),
+                None,
+                if resp.done { "stop" } else { "length" }.to_string(),
+            )
+        };
+
         OpenAiChatResponse {
             id: completion_id,
             object: "chat.completion".to_string(),
@@ -121,10 +161,10 @@ impl From<OllamaChatResponse> for OpenAiChatResponse {
                 index: 0,
                 message: OpenAiMessage {
                     role: format!("{:?}", resp.message.role).to_lowercase(),
-                    content: OpenAiContent::Text(resp.message.content),
-                    tool_calls: None,
+                    content,
+                    tool_calls,
                 },
-                finish_reason: if resp.done { "stop" } else { "length" }.to_string(),
+                finish_reason,
             }],
             usage: OpenAiUsage {
                 prompt_tokens: 0,
@@ -181,7 +221,7 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
             model: req.model,
             messages: vec![OpenAiMessage {
                 role: "user".to_string(),
-                content: OpenAiContent::Text(req.prompt),
+                content: Some(OpenAiContent::Text(req.prompt)),
                 tool_calls: None,
             }],
             stream: req.stream,

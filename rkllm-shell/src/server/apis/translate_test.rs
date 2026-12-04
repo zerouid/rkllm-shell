@@ -82,12 +82,12 @@ mod tests {
             messages: vec![
                 OpenAiMessage {
                     role: "system".to_string(),
-                    content: OpenAiContent::Text("You are a helpful assistant".to_string()),
+                    content: Some(OpenAiContent::Text("You are a helpful assistant".to_string())),
                     tool_calls: None,
                 },
                 OpenAiMessage {
                     role: "user".to_string(),
-                    content: OpenAiContent::Text("What's the weather?".to_string()),
+                    content: Some(OpenAiContent::Text("What's the weather?".to_string())),
                     tool_calls: None,
                 },
             ],
@@ -134,7 +134,7 @@ mod tests {
             model: "deepseek-coder.rkllm".to_string(),
             messages: vec![OpenAiMessage {
                 role: "user".to_string(),
-                content: OpenAiContent::Text("Hello".to_string()),
+                content: Some(OpenAiContent::Text("Hello".to_string())),
                 tool_calls: None,
             }],
             stream: true,

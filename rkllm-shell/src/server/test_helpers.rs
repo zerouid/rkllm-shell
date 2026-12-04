@@ -156,7 +156,7 @@ impl OpenAiChatRequestBuilder {
     pub fn message(mut self, role: &str, content: &str) -> Self {
         self.request.messages.push(OpenAiMessage {
             role: role.into(),
-            content: OpenAiContent::Text(content.into()),
+            content: Some(OpenAiContent::Text(content.into())),
             tool_calls: None,
         });
         self
