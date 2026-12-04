@@ -15,6 +15,7 @@ use crate::server::{
     rkllm_runtime::CompletionRequest,
     AppState,
 };
+use rkllm_api_sys::RKLLMSamplingParam;
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
 pub(crate) fn is_qwen_model(model: &str) -> bool {
@@ -64,7 +65,31 @@ pub async fn generate_completion(
         messages.join("\n")
     };
 
-    let rx = model.run_inference(vec![prompt.clone()], Some("user".to_string()), false);
+    // Build per-run sampling params from request options
+    let sampling = RKLLMSamplingParam {
+        top_k: request.options.top_k,
+        top_p: request.options.top_p,
+        temperature: request.options.temperature,
+        repeat_penalty: request.options.repeat_penalty,
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        mirostat: 0,
+        mirostat_tau: 5.0,
+        mirostat_eta: 0.1,
+    };
+    let max_new_tokens = if request.options.num_predict > 0 {
+        request.options.num_predict
+    } else {
+        -1
+    };
+
+    let rx = model.run_inference_with_params(
+        vec![prompt.clone()],
+        Some("user".to_string()),
+        false,
+        Some(sampling),
+        max_new_tokens,
+    );
     log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;

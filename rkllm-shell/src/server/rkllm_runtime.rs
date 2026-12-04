@@ -12,7 +12,7 @@ use rkllm_api_sys::{
     LLMCallState_RKLLM_RUN_NORMAL, LLMCallState_RKLLM_RUN_WAITING, LLMHandle,
     RKLLMCallback, RKLLMInferMode_RKLLM_INFER_GENERATE, RKLLMInferParam, RKLLMInput,
     RKLLMInputType_RKLLM_INPUT_PROMPT,
-    RKLLMInput__bindgen_ty_1, RKLLMResult,
+    RKLLMInput__bindgen_ty_1, RKLLMResult, RKLLMSamplingParam,
 };
 
 use crate::server::api_models::{ChatCompletionRequest, GenerateRequest};
@@ -106,6 +106,21 @@ impl RkllmModel {
         role: Option<String>,
         enable_thinking: bool,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+        self.run_inference_with_params(messages, role, enable_thinking, None, -1)
+    }
+
+    /// Runs inference with per-request sampling parameter overrides.
+    ///
+    /// `sampling_params` overrides the init-time sampling params for this run if `Some`.
+    /// `max_new_tokens` overrides the init-time max new tokens if > 0.
+    pub fn run_inference_with_params(
+        &self,
+        messages: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
+        sampling_params: Option<RKLLMSamplingParam>,
+        max_new_tokens: i32,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
         let combined_msg = messages.join("\n");
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
 
@@ -136,13 +151,19 @@ impl RkllmModel {
                     prompt_input: msgs_cstr.as_ptr(),
                 },
             };
+
+            // Build per-run sampling params (owned locally so its address is valid
+            // for the duration of the synchronous rkllm_run call).
+            let sampling = sampling_params.map(|p| Box::new(p));
+            let sampling_ptr = sampling.as_ref().map_or(std::ptr::null_mut(), |p| p.as_ref() as *const RKLLMSamplingParam as *mut RKLLMSamplingParam);
+
             let mut rkllm_infer_params = RKLLMInferParam {
                 mode: RKLLMInferMode_RKLLM_INFER_GENERATE,
                 keep_history: 0,
                 prompt_cache_params: std::ptr::null_mut(),
                 lora_params: std::ptr::null_mut(),
-                sampling_params: std::ptr::null_mut(),
-                max_new_tokens: -1,
+                sampling_params: sampling_ptr,
+                max_new_tokens,
             };
 
             unsafe {
@@ -164,6 +185,7 @@ impl RkllmModel {
             // msgs_cstr kept alive until here (past the rkllm_run call).
             drop(msgs_cstr);
             drop(role_cstr);
+            drop(sampling);
         });
 
         rx
@@ -195,6 +217,22 @@ impl RkllmModel {
         images_base64: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+        self.run_multimodal_inference_with_params(prompt, images_base64, role, enable_thinking, None, -1)
+    }
+
+    /// Runs multimodal inference with per-request sampling parameter overrides.
+    ///
+    /// `sampling_params` overrides the init-time sampling params for this run if `Some`.
+    /// `max_new_tokens` overrides the init-time max new tokens if > 0.
+    pub fn run_multimodal_inference_with_params(
+        &self,
+        prompt: String,
+        images_base64: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
+        sampling_params: Option<RKLLMSamplingParam>,
+        max_new_tokens: i32,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
 
@@ -236,13 +274,18 @@ impl RkllmModel {
                 }
             };
 
+            // Build per-run sampling params (owned locally so its address is valid
+            // for the duration of the synchronous rkllm_run call).
+            let sampling = sampling_params.map(|p| Box::new(p));
+            let sampling_ptr = sampling.as_ref().map_or(std::ptr::null_mut(), |p| p.as_ref() as *const RKLLMSamplingParam as *mut RKLLMSamplingParam);
+
             let mut rkllm_infer_params = RKLLMInferParam {
                 mode: RKLLMInferMode_RKLLM_INFER_GENERATE,
                 keep_history: 0,
                 prompt_cache_params: std::ptr::null_mut(),
                 lora_params: std::ptr::null_mut(),
-                sampling_params: std::ptr::null_mut(),
-                max_new_tokens: -1,
+                sampling_params: sampling_ptr,
+                max_new_tokens,
             };
 
             unsafe {

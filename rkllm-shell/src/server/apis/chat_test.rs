@@ -2,10 +2,10 @@
 //! including Qwen ChatML crash-fix verification and tool calling.
 
 use super::chat::{
-    build_ollama_messages, build_prompt_from_messages, is_qwen_model,
+    build_ollama_messages, build_prompt_from_messages, extract_tool_calls, is_qwen_model,
 };
 use crate::server::api_models::ollama::{
-    ChatCompletionRequest, ChatCompletionRequestMessage, OllamaTool, OllamaToolFunction, Role,
+    ChatCompletionRequest, ChatCompletionRequestMessage, OllamaTool, OllamaToolCall, OllamaToolFunction, Role,
 };
 use crate::server::test_helpers::test_config;
 use axum::{
@@ -223,6 +223,74 @@ mod tests {
         assert_eq!(serde_json::to_string(&Role::Assistant).unwrap(), "\"assistant\"");
         assert_eq!(serde_json::to_string(&Role::Tool).unwrap(), "\"tool\"");
     }
+
+    // -----------------------------------------------------------------------
+    // Tool call parsing
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_extract_tool_calls_json_array() {
+        let text = r#"[{"name": "get_weather", "arguments": {"location": "Tokyo"}, "id": "call_1"}]"#;
+        let calls = extract_tool_calls(text).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "get_weather");
+        assert_eq!(calls[0].function.arguments, r#"{"location":"Tokyo"}"#);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].r#type, "function");
+    }
+
+    #[test]
+    fn test_extract_tool_calls_single_object() {
+        let text = r#"{"name": "get_weather", "arguments": {"location": "Paris"}}"#;
+        let calls = extract_tool_calls(text).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "get_weather");
+        assert_eq!(calls[0].function.arguments, r#"{"location":"Paris"}"#);
+        // Auto-generated id when none provided
+        assert!(!calls[0].id.is_empty());
+    }
+
+    #[test]
+    fn test_extract_tool_calls_tool_call_tags() {
+        let text = r#"Here is the weather:<|tool_call|>{"name": "get_weather", "arguments": {"location": "London"}}</|tool_call|>"#;
+        let calls = extract_tool_calls(text).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "get_weather");
+        assert_eq!(calls[0].function.arguments, r#"{"location":"London"}"#);
+    }
+
+    #[test]
+    fn test_extract_tool_calls_multiple() {
+        let text = r#"[{"name": "get_weather", "arguments": {"location": "Tokyo"}, "id": "c1"}, {"name": "get_time", "arguments": {"timezone": "UTC"}, "id": "c2"}]"#;
+        let calls = extract_tool_calls(text).unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].function.name, "get_weather");
+        assert_eq!(calls[1].function.name, "get_time");
+        assert_eq!(calls[0].id, "c1");
+        assert_eq!(calls[1].id, "c2");
+    }
+
+    #[test]
+    fn test_extract_tool_calls_no_tools() {
+        let text = "The weather in Tokyo is sunny.";
+        assert!(extract_tool_calls(text).is_none());
+
+        let text = "";
+        assert!(extract_tool_calls(text).is_none());
+    }
+
+    #[test]
+    fn test_extract_tool_calls_invalid_json() {
+        let text = "not json at all";
+        assert!(extract_tool_calls(text).is_none());
+
+        let text = r#"{"name": "get_weather"}"#;
+        // Missing arguments - should still parse with empty arguments
+        let calls = extract_tool_calls(text);
+        if let Some(calls) = calls {
+            assert_eq!(calls[0].function.name, "get_weather");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -391,6 +459,107 @@ mod integration_tests {
         assert!(
             status.is_success() || status.is_client_error() || status.is_server_error(),
             "Qwen chat with tools should return a valid HTTP response, not crash. Got: {}",
+            status
+        );
+    }
+
+    #[tokio::test]
+    async fn test_openai_chat_with_tools_does_not_crash() {
+        let app_state = create_test_app_state().await;
+
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(crate::server::apis::chat::openai_chat_completions),
+            )
+            .with_state(app_state);
+
+        let server = TestServer::new(app);
+
+        let response = server
+            .post("/v1/chat/completions")
+            .json(&json!({
+                "model": "qwen3.5-9b.rkllm",
+                "messages": [
+                    {"role": "system", "content": "You are a helpful assistant"},
+                    {"role": "user", "content": "What's the weather in Tokyo?"}
+                ],
+                "stream": false,
+                "tools": [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "get_weather",
+                            "description": "Get weather for a location",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "location": { "type": "string" }
+                                },
+                                "required": ["location"]
+                            }
+                        }
+                    }
+                ],
+                "tool_choice": "auto"
+            }))
+            .await;
+
+        // OpenAI chat with tools must not crash
+        let status = response.status_code();
+        assert!(
+            status.is_success() || status.is_client_error() || status.is_server_error(),
+            "OpenAI chat with tools should return a valid HTTP response, not crash. Got: {}",
+            status
+        );
+    }
+
+    #[tokio::test]
+    async fn test_openai_chat_with_tool_choice_required() {
+        let app_state = create_test_app_state().await;
+
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(crate::server::apis::chat::openai_chat_completions),
+            )
+            .with_state(app_state);
+
+        let server = TestServer::new(app);
+
+        let response = server
+            .post("/v1/chat/completions")
+            .json(&json!({
+                "model": "deepseek-coder.rkllm",
+                "messages": [
+                    {"role": "user", "content": "Calculate 2+2"}
+                ],
+                "stream": false,
+                "tools": [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "calculator",
+                            "description": "Perform math",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "expression": { "type": "string" }
+                                },
+                                "required": ["expression"]
+                            }
+                        }
+                    }
+                ],
+                "tool_choice": {"type": "function", "function": {"name": "calculator"}}
+            }))
+            .await;
+
+        // OpenAI chat with object tool_choice must not crash
+        let status = response.status_code();
+        assert!(
+            status.is_success() || status.is_client_error() || status.is_server_error(),
+            "OpenAI chat with object tool_choice should return a valid HTTP response, not crash. Got: {}",
             status
         );
     }

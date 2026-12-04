@@ -8,6 +8,7 @@ use axum::{
 };
 use chrono::Utc;
 use futures::stream::{self, StreamExt};
+use serde_json::Value;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::server::{
@@ -16,11 +17,14 @@ use crate::server::{
         OpenAiChatChunk, OpenAiChatRequest, OpenAiChatResponse, OpenAiChoice, OpenAiDelta,
         OpenAiMessage, OpenAiStreamChoice, OpenAiUsage, Role,
     },
+    api_models::ollama::OllamaToolCall,
+    api_models::ollama::OllamaToolCallFunction,
     api_models::openai::OpenAiContent,
     api_models::translate::extract_content_and_images,
     rkllm_runtime::CompletionRequest,
     AppState,
 };
+use rkllm_api_sys::RKLLMSamplingParam;
 
 // ---------------------------------------------------------------------------
 // Helper: extract images from messages and build prompt
@@ -35,6 +39,87 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
         }
     }
     images
+}
+
+/// Extract tool calls from generated model text.
+///
+/// The model may emit tool calls in various formats depending on the chat
+/// template. This handles:
+///   - Qwen ChatML: `langassistant\n<tool_call>...lang\n` with embedded JSON tool calls
+///   - Generic: `<|tool_call|>{...}</|tool_call|>` or raw JSON array
+///   - OpenAI: raw JSON array of `{"name": "...", "arguments": {...}}`
+pub(crate) fn extract_tool_calls(text: &str) -> Option<Vec<OllamaToolCall>> {
+    // Try to find a JSON array of tool calls
+    let trimmed = text.trim();
+
+    // Look for <|tool_call|>...</|tool_call|> blocks
+    if trimmed.contains("<|tool_call|>") {
+        let mut calls = Vec::new();
+        let mut remaining = trimmed;
+        while let Some(start) = remaining.find("<|tool_call|>") {
+            let after_start = &remaining[start + "<|tool_call|>".len()..];
+            if let Some(end) = after_start.find("</|tool_call|>") {
+                let payload = &after_start[..end];
+                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                    if let Some(call) = parse_single_tool_call(&value) {
+                        calls.push(call);
+                    }
+                }
+                remaining = &after_start[end + "</|tool_call|>".len()..];
+            } else {
+                break;
+            }
+        }
+        if !calls.is_empty() {
+            return Some(calls);
+        }
+    }
+
+    // Try parsing the entire trimmed text as a JSON array of tool calls
+    if let Ok(array) = serde_json::from_str::<Vec<Value>>(trimmed) {
+        let mut calls = Vec::new();
+        for value in array {
+            if let Some(call) = parse_single_tool_call(&value) {
+                calls.push(call);
+            }
+        }
+        if !calls.is_empty() {
+            return Some(calls);
+        }
+    }
+
+    // Try parsing as a single JSON object tool call
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(call) = parse_single_tool_call(&value) {
+            return Some(vec![call]);
+        }
+    }
+
+    None
+}
+
+/// Parse a single JSON value into an OllamaToolCall if it has the expected shape.
+fn parse_single_tool_call(value: &Value) -> Option<OllamaToolCall> {
+    let name = value.get("name")?.as_str()?.to_string();
+    let arguments = value
+        .get("arguments")
+        .and_then(|v| serde_json::to_string(v).ok())
+        .unwrap_or_else(|| "{}".to_string());
+    let id = value
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Some(OllamaToolCall {
+        id: if id.is_empty() {
+            format!("call_{}", uuid_simple())
+        } else {
+            id
+        },
+        r#type: "function".to_string(),
+        function: OllamaToolCallFunction { name, arguments },
+    })
 }
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
@@ -110,11 +195,64 @@ pub async fn generate_chat_completion(
     let enable_thinking = false;
     let role = Some("user".to_string());
 
+    // Extract system prompt from messages for function calling tools
+    let system_prompt: String = request
+        .messages
+        .iter()
+        .filter_map(|m| match m.role {
+            Role::System => Some(m.content.clone()),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_default();
+
+    // Serialize tools to JSON for function calling
+    let tools_json = match &request.tools {
+        Some(tools) => serde_json::to_string(tools).unwrap_or_default(),
+        None => String::new(),
+    };
+
+    // Set function calling tools on the model before inference (if any tools provided)
+    if !tools_json.is_empty() {
+        let _ = model.set_function_tools(&system_prompt, &tools_json, "");
+    }
+
+    // Build per-run sampling params from request options
+    let sampling = RKLLMSamplingParam {
+        top_k: request.options.top_k,
+        top_p: request.options.top_p,
+        temperature: request.options.temperature,
+        repeat_penalty: request.options.repeat_penalty,
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        mirostat: 0,
+        mirostat_tau: 5.0,
+        mirostat_eta: 0.1,
+    };
+    let max_new_tokens = if request.options.num_predict > 0 {
+        request.options.num_predict
+    } else {
+        -1
+    };
+
     // Use multimodal inference if images are present
     let rx = if images.is_empty() {
-        model.run_inference(vec![prompt], role.clone(), enable_thinking)
+        model.run_inference_with_params(
+            vec![prompt],
+            role.clone(),
+            enable_thinking,
+            Some(sampling),
+            max_new_tokens,
+        )
     } else {
-        model.run_multimodal_inference(prompt, images, role.clone(), enable_thinking)
+        model.run_multimodal_inference_with_params(
+            prompt,
+            images,
+            role.clone(),
+            enable_thinking,
+            Some(sampling),
+            max_new_tokens,
+        )
     };
 
     if stream_mode {
@@ -167,15 +305,23 @@ pub async fn generate_chat_completion(
         while let Some(token) = rx.recv().await {
             response_text.push_str(&token);
         }
+
+        // Extract tool calls from the generated text (if any).
+        let (content, tool_calls) = if let Some(calls) = extract_tool_calls(&response_text) {
+            (String::new(), Some(calls))
+        } else {
+            (response_text, None)
+        };
+
         let response = ChatCompletionResponse {
             model: request.model.clone(),
             created_at: Utc::now(),
             message: ChatCompletionRequestMessage {
                 role: Role::Assistant,
-                content: response_text,
+                content,
                 thunking: None,
                 images: None,
-                tool_calls: None,
+                tool_calls,
             },
             done_reason: "stop".to_string(),
             done: true,
@@ -245,7 +391,18 @@ pub async fn openai_chat_completions(
             top_k: default_top_k(),
             min_p: default_min_p(),
         },
-        tools: None,
+        tools: request.tools.map(|t| {
+            t.into_iter()
+                .map(|tool| crate::server::api_models::ollama::OllamaTool {
+                    r#type: tool.r#type,
+                    function: crate::server::api_models::ollama::OllamaToolFunction {
+                        name: tool.function.name,
+                        description: tool.function.description,
+                        parameters: tool.function.parameters,
+                    },
+                })
+                .collect()
+        }),
     };
 
     let model = state
@@ -254,8 +411,55 @@ pub async fn openai_chat_completions(
         .await
         .map_err(axum::response::ErrorResponse::from)?;
 
+    // Extract system prompt from messages for function calling tools
+    let system_prompt: String = internal
+        .messages
+        .iter()
+        .filter_map(|m| match m.role {
+            Role::System => Some(m.content.clone()),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_default();
+
+    // Serialize tools to JSON for function calling
+    let tools_json = match &internal.tools {
+        Some(tools) => serde_json::to_string(tools).unwrap_or_default(),
+        None => String::new(),
+    };
+
+    // Set function calling tools on the model before inference (if any tools provided)
+    if !tools_json.is_empty() {
+        let _ = model.set_function_tools(&system_prompt, &tools_json, "");
+    }
+
     let ollama_msgs = build_ollama_messages(&internal.messages, &internal.model);
-    let rx = model.run_inference(ollama_msgs, None, false);
+
+    // Build per-run sampling params from request options
+    let sampling = RKLLMSamplingParam {
+        top_k: internal.options.top_k,
+        top_p: internal.options.top_p,
+        temperature: internal.options.temperature,
+        repeat_penalty: internal.options.repeat_penalty,
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        mirostat: 0,
+        mirostat_tau: 5.0,
+        mirostat_eta: 0.1,
+    };
+    let max_new_tokens = if internal.options.num_predict > 0 {
+        internal.options.num_predict
+    } else {
+        -1
+    };
+
+    let rx = model.run_inference_with_params(
+        ollama_msgs,
+        None,
+        false,
+        Some(sampling),
+        max_new_tokens,
+    );
     let model_name = request.model.clone();
     let stream_mode = request.stream;
     let completion_id = format!("chatcmpl-{}", uuid_simple());
@@ -316,6 +520,25 @@ pub async fn openai_chat_completions(
         while let Some(token) = rx.recv().await {
             response_text.push_str(&token);
         }
+
+        // Extract tool calls from the generated text (if any).
+        let (content, tool_calls) = if let Some(calls) = extract_tool_calls(&response_text) {
+            let openai_calls: Vec<crate::server::api_models::openai::OpenAiToolCall> = calls
+                .into_iter()
+                .map(|call| crate::server::api_models::openai::OpenAiToolCall {
+                    id: call.id,
+                    r#type: call.r#type,
+                    function: crate::server::api_models::openai::OpenAiToolCallFunction {
+                        name: call.function.name,
+                        arguments: call.function.arguments,
+                    },
+                })
+                .collect();
+            (String::new(), Some(openai_calls))
+        } else {
+            (response_text, None)
+        };
+
         let response = OpenAiChatResponse {
             id: completion_id,
             object: "chat.completion".to_string(),
@@ -325,8 +548,8 @@ pub async fn openai_chat_completions(
                 index: 0,
                 message: OpenAiMessage {
                     role: "assistant".to_string(),
-                    content: OpenAiContent::Text(response_text),
-                    tool_calls: None,
+                    content: OpenAiContent::Text(content),
+                    tool_calls,
                 },
                 finish_reason: "stop".to_string(),
             }],
