@@ -90,6 +90,11 @@ impl RkllmModel {
         }
     }
 
+    /// Returns the model file path.
+    pub fn model_path(&self) -> &str {
+        &self.model_path
+    }
+
     /// Get or initialize the vision encoder for multimodal support
     fn vision_encoder(&self) -> Arc<dyn VisionEncoder> {
         self.vision_encoder.get_or_init(|| {
@@ -531,7 +536,7 @@ impl RkllmRuntime {
         None
     }
 
-    fn get_model_path(&self, model: &str) -> String {
+    pub fn get_model_path(&self, model: &str) -> String {
         // If `model` already looks like an absolute path, use it directly.
         let p = Path::new(model);
         if p.is_absolute() {

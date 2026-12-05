@@ -9,6 +9,7 @@ use axum::{
 use chrono::Utc;
 use futures::stream::{self, StreamExt};
 use serde_json::Value;
+use std::path::Path;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::server::{
@@ -21,6 +22,8 @@ use crate::server::{
     api_models::ollama::OllamaToolCallFunction,
     api_models::openai::OpenAiContent,
     api_models::translate::extract_content_and_images,
+    chat_template::ChatTemplate,
+    model_config::{ModelConfig, ModelFamily, ToolCallingFormat},
     rkllm_runtime::CompletionRequest,
     AppState,
 };
@@ -39,6 +42,13 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
         }
     }
     images
+}
+
+/// Load the model config and chat template for a given model name and path.
+fn load_model_config_and_template(model_name: &str, model_path: &str) -> (ModelConfig, ChatTemplate) {
+    let config = ModelConfig::load_for_model(Path::new(model_path)).unwrap_or_default();
+    let template = ChatTemplate::from_config(&config, model_name);
+    (config, template)
 }
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
@@ -67,8 +77,40 @@ pub(crate) fn build_qwen35_tools_system_prompt(tools_json: &str, user_system_pro
     result
 }
 
+/// Build a Qwen2-family system prompt that embeds tool definitions.
+/// Qwen2.5 uses <|tool_call|> tags with JSON arguments.
+pub(crate) fn build_qwen2_tools_system_prompt(tools_json: &str, user_system_prompt: &str) -> String {
+    let mut result = String::new();
+    result.push_str("# Tools\n\n");
+    result.push_str("You have access to the following functions:\n\n");
+    result.push_str(tools_json);
+    result.push_str("\n\n");
+    result.push_str("To call a function, reply with:\\n\\n");
+    result.push_str("<|tool_call|>\\n");
+    result.push_str("{\"name\": \"function_name\", \"arguments\": {\"param_name\": \"value\"}}\\n");
+    result.push_str("<|tool_call|>\\n\\n");
+    if !user_system_prompt.is_empty() {
+        result.push_str(user_system_prompt);
+        result.push_str("\n");
+    }
+    result
+}
+
+/// Build the appropriate tools system prompt based on the model's tool calling format.
+pub(crate) fn build_tools_system_prompt(
+    tools_json: &str,
+    user_system_prompt: &str,
+    tool_format: ToolCallingFormat,
+) -> String {
+    match tool_format {
+        ToolCallingFormat::Qwen3XML => build_qwen35_tools_system_prompt(tools_json, user_system_prompt),
+        ToolCallingFormat::Qwen2XML => build_qwen2_tools_system_prompt(tools_json, user_system_prompt),
+        ToolCallingFormat::None => user_system_prompt.to_string(),
+    }
+}
+
 /// Build prompt string from messages using the appropriate chat template for the model
-pub(crate) fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> String {
+pub(crate) fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessage], model: &str, model_path: &str) -> String {
     if is_qwen_model(model) {
         // Qwen models use ChatML format: lang{role}\n{content}lang\n
         messages
@@ -124,6 +166,11 @@ pub async fn generate_chat_completion(
         .await
         .map_err(axum::response::ErrorResponse::from)?;
 
+    // Load model config for tool calling format
+    let model_path = model.model_path();
+    let (config, _template) = load_model_config_and_template(&request.model, model_path);
+    let tool_format = config.tool_format();
+
     // Extract images from messages
     let images = extract_images(&request.messages);
 
@@ -144,9 +191,9 @@ pub async fn generate_chat_completion(
         None => String::new(),
     };
 
-    // Build enhanced system prompt with tools definition (Qwen3.5 format)
+    // Build enhanced system prompt with tools definition based on model family
     let enhanced_system_prompt = if !tools_json.is_empty() {
-        build_qwen35_tools_system_prompt(&tools_json, &system_prompt)
+        build_tools_system_prompt(&tools_json, &system_prompt, tool_format)
     } else {
         system_prompt.clone()
     };
@@ -168,7 +215,7 @@ pub async fn generate_chat_completion(
     }
 
     // Build prompt from messages using model-appropriate chat template
-    let prompt = build_prompt_from_messages(&modified_messages, &request.model);
+    let prompt = build_prompt_from_messages(&modified_messages, &request.model, model_path);
     log::debug!("Ollama chat prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
@@ -372,6 +419,11 @@ pub async fn openai_chat_completions(
         .await
         .map_err(axum::response::ErrorResponse::from)?;
 
+    // Load model config for tool calling format
+    let model_path = model.model_path();
+    let (config, _template) = load_model_config_and_template(&internal.model, model_path);
+    let tool_format = config.tool_format();
+
     // Extract system prompt from messages for function calling tools
     let system_prompt: String = internal
         .messages
@@ -389,9 +441,9 @@ pub async fn openai_chat_completions(
         None => String::new(),
     };
 
-    // Build enhanced system prompt with tools definition (Qwen3.5 format)
+    // Build enhanced system prompt with tools definition based on model family
     let enhanced_system_prompt = if !tools_json.is_empty() {
-        build_qwen35_tools_system_prompt(&tools_json, &system_prompt)
+        build_tools_system_prompt(&tools_json, &system_prompt, tool_format)
     } else {
         system_prompt.clone()
     };
@@ -412,7 +464,7 @@ pub async fn openai_chat_completions(
         }
     }
 
-    let ollama_msgs = build_ollama_messages(&modified_messages, &internal.model);
+    let ollama_msgs = build_ollama_messages(&modified_messages, &internal.model, model.model_path());
 
     // Build per-run sampling params from request options
     let sampling = RKLLMSamplingParam {
@@ -548,7 +600,7 @@ pub async fn openai_chat_completions(
 // Helpers
 // ---------------------------------------------------------------------------
 
-pub(crate) fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str) -> Vec<String> {
+pub(crate) fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], model: &str, model_path: &str) -> Vec<String> {
     if is_qwen_model(model) {
         // Qwen models use ChatML format
         messages

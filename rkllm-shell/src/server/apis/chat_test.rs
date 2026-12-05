@@ -65,7 +65,7 @@ mod tests {
             },
         ];
 
-        let prompt = build_prompt_from_messages(&messages, "qwen3.5-9b.rkllm");
+        let prompt = build_prompt_from_messages(&messages, "qwen3.5-9b.rkllm", "");
 
         // Qwen ChatML format: lang{role}\n{content}lang\n (per-message)
         // followed by assistant prefix to trigger generation
@@ -104,7 +104,7 @@ mod tests {
             },
         ];
 
-        let prompt = build_prompt_from_messages(&messages, "qwen3-4b.rkllm");
+        let prompt = build_prompt_from_messages(&messages, "qwen3-4b.rkllm", "");
 
         assert!(prompt.contains("languser\nWhat is 2+2?lang\n"));
         assert!(prompt.contains("langassistant\n4lang\n"));
@@ -131,7 +131,7 @@ mod tests {
             },
         ];
 
-        let prompt = build_prompt_from_messages(&messages, "deepseek-coder.rkllm");
+        let prompt = build_prompt_from_messages(&messages, "deepseek-coder.rkllm", "");
 
         // Generic format uses <|System|> / <|User|> / <|Assistant|>
         assert!(prompt.contains("<|System|>: System instruction"));
@@ -159,7 +159,7 @@ mod tests {
             },
         ];
 
-        let prompts = build_ollama_messages(&messages, "qwen3.5-9b.rkllm");
+        let prompts = build_ollama_messages(&messages, "qwen3.5-9b.rkllm", "");
 
         assert_eq!(prompts.len(), 2);
         assert!(prompts[0].starts_with("langsystem\n"));
