@@ -42,14 +42,20 @@ impl ChatTemplate {
     /// Render the template with the given variables.
     pub fn render(&self, system: &str, user: &str) -> String {
         let tmpl = self.env.get_template(&self.template_name).unwrap();
-        tmpl.render(minijinja::context! {
+        let rendered = tmpl.render(minijinja::context! {
             system => system,
             user => user,
         })
         .unwrap_or_else(|e| {
             // Fallback: simple concatenation if rendering fails
             format!("system: {}\nuser: {}\n", system, user)
-        })
+        });
+        // Ensure trailing newline so the model knows to start generating
+        if rendered.ends_with('\n') {
+            rendered
+        } else {
+            format!("{}\n", rendered)
+        }
     }
 
     /// Get the model family.
@@ -111,7 +117,7 @@ mod tests {
         let tmpl = ChatTemplate::from_config(&config, "custom-model.rkllm");
         let rendered = tmpl.render("sys", "usr");
 
-        assert_eq!(rendered, "CUSTOM: sys | usr");
+        assert_eq!(rendered, "CUSTOM: sys | usr\n");
     }
 
     #[test]
