@@ -50,7 +50,65 @@ pub struct OpenAiImageUrl {
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
 pub struct OpenAiMessage {
     pub role: String,
-    pub content: OpenAiContent,
+    pub content: Option<OpenAiContent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<OpenAiToolCall>>,
+}
+
+/// A single tool call emitted by the model
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiToolCall {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub r#type: String,
+    pub function: OpenAiToolCallFunction,
+}
+
+/// The function called within a tool call
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiToolCallFunction {
+    pub name: String,
+    pub arguments: String,
+}
+
+/// A single tool definition (OpenAI function calling format)
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiTool {
+    pub r#type: String,
+    pub function: OpenAiToolFunction,
+}
+
+/// The function definition within a tool
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiToolFunction {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<serde_json::Value>,
+}
+
+/// Tool choice: either "none"/"auto"/"required" (string form) or a specific
+/// function object ({"type": "function", "function": {"name": "..."}}).
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+#[serde(untagged)]
+pub enum OpenAiToolChoice {
+    String(String),
+    Object(OpenAiToolChoiceObject),
+}
+
+/// Object form of tool_choice: {"type": "function", "function": {"name": "..."}}
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiToolChoiceObject {
+    #[serde(rename = "type")]
+    pub r#type: String,
+    pub function: OpenAiToolChoiceFunction,
+}
+
+/// A specific function choice for tool_choice
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiToolChoiceFunction {
+    pub name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
@@ -67,6 +125,12 @@ pub struct OpenAiChatRequest {
     pub max_tokens: Option<i32>,
     #[serde(default = "default_keep_alive")]
     pub keep_alive: Duration,
+    /// Tools available for the model to call (OpenAI function calling format)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<OpenAiTool>>,
+    /// Controls which tool (if any) the model must call: "none", "auto", "required", or a specific function name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_choice: Option<OpenAiToolChoice>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]

@@ -46,14 +46,32 @@ pub struct ModelInfo {
 #[async_trait]
 pub trait ModelHandle: Send + Sync {
     /// Run inference with text-only messages
-    fn run_inference(&self, messages: Vec<String>) -> tokio::sync::mpsc::UnboundedReceiver<String>;
+    fn run_inference(
+        &self,
+        messages: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<String>;
 
     /// Run inference with multimodal input (prompt + images)
     fn run_multimodal_inference(
         &self,
         prompt: String,
         images: Vec<String>,
+        role: Option<String>,
+        enable_thinking: bool,
     ) -> tokio::sync::mpsc::UnboundedReceiver<String>;
+
+    /// Set function calling tools for this model instance.
+    /// Default implementation does nothing (for backends that don't support native tool calling).
+    fn set_function_tools(
+        &self,
+        _system_prompt: &str,
+        _tools: &str,
+        _tool_response_str: &str,
+    ) {
+        // Default: no-op
+    }
 
     /// Get the keep-alive duration for this model
     fn keep_alive(&self) -> Duration;

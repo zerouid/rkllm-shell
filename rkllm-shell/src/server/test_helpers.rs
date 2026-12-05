@@ -27,6 +27,7 @@ impl ChatRequestBuilder {
                 max_tokens: None,
                 keep_alive: Duration::from_secs(300),
                 options: default_model_options(),
+                tools: None,
             },
         }
     }
@@ -37,6 +38,7 @@ impl ChatRequestBuilder {
             content: content.into(),
             thunking: None,
             images: None,
+            tool_calls: None,
         });
         self
     }
@@ -145,6 +147,8 @@ impl OpenAiChatRequestBuilder {
                 top_p: 0.9,
                 max_tokens: None,
                 keep_alive: Duration::from_secs(300),
+                tools: None,
+                tool_choice: None,
             },
         }
     }
@@ -152,7 +156,8 @@ impl OpenAiChatRequestBuilder {
     pub fn message(mut self, role: &str, content: &str) -> Self {
         self.request.messages.push(OpenAiMessage {
             role: role.into(),
-            content: OpenAiContent::Text(content.into()),
+            content: Some(OpenAiContent::Text(content.into())),
+            tool_calls: None,
         });
         self
     }
