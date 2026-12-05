@@ -78,21 +78,23 @@ pub(crate) fn build_qwen35_tools_system_prompt(tools_json: &str, user_system_pro
 }
 
 /// Build a Qwen2-family system prompt that embeds tool definitions.
-/// Qwen2.5 uses <|tool_call|> tags with JSON arguments.
+/// Matches Qwen2.5 chat template format:
+/// langsystem\n{content}\n\n# Tools\n\n<tools>{json}</tools>\n\n... instructions ...
+/// Tool calls use <tool_call></tool_call>
 pub(crate) fn build_qwen2_tools_system_prompt(tools_json: &str, user_system_prompt: &str) -> String {
     let mut result = String::new();
-    result.push_str("# Tools\n\n");
-    result.push_str("You have access to the following functions:\n\n");
+    result.push_str(user_system_prompt);
+    result.push_str("\n\n# Tools\n\n");
+    result.push_str("You may call one or more functions to assist with the user query.\n\n");
+    result.push_str("You are provided with function signatures within <tools></tools> XML tags:\n");
+    result.push_str("<tools>\n");
     result.push_str(tools_json);
-    result.push_str("\n\n");
-    result.push_str("To call a function, reply with:\\n\\n");
-    result.push_str("<|tool_call|>\\n");
-    result.push_str("{\"name\": \"function_name\", \"arguments\": {\"param_name\": \"value\"}}\\n");
-    result.push_str("<|tool_call|>\\n\\n");
-    if !user_system_prompt.is_empty() {
-        result.push_str(user_system_prompt);
-        result.push_str("\n");
-    }
+    result.push_str("\n</tools>\n\n");
+    result.push_str("For each function call, return a json object with function name and arguments within ");
+    result.push_str("<tool_call></tool_call> XML tags:\n");
+    result.push_str("<tool_call>\n");
+    result.push_str("{\"name\": \"function_name\", \"arguments\": {\"param_name\": \"value\"}}\n");
+    result.push_str("</tool_call>\n");
     result
 }
 
