@@ -61,3 +61,27 @@ When making code changes that reference external resources, document them here s
 | Rockchip rknn-llm reference server | https://github.com/airockchip/rknn-llm/blob/main/examples/rkllm_server_demo/rkllm_server/gradio_server.py | Design reference | Reference implementation for RKLLM server integration (chat template, sampling params, CPU affinity, callback pattern) |
 | Hugging Face Hub | `hf-hub` crate | `rkllm-shell/src/server/apis/models.rs` | Model download via `hf_hub::api::sync::Api` |
 | Qwen3.5 Chat Template | https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/chat_template.jinja | `rkllm-shell/src/server/apis/chat.rs` | Reference for Qwen ChatML format (`lang{role}\n{content}lang\n`), tool calling XML format (`<function=name>\n
+## Why rkllm_set_function_tools() Does NOT Work for Qwen3.5
+
+The rkllm_set_function_tools() FFI call (from rkllm-api-sys) does NOT cause Qwen3.5-family models to emit tool calls. Testing on RK3588 NPU confirmed:
+
+- The FFI call returns success ("Function tools set successfully")
+- But the model ignores it and returns plain text instead of tool call output
+- The model emits raw text rather than tool call XML blocks
+
+**Root cause:** Qwen3.5 uses a built-in ChatML template that reads tool definitions from the system message content, not from the FFI-set function tools. The rknn-llm reference server (examples/rkllm_server_demo) confirms this: it embeds tools directly in the system prompt using Qwen3's XML format, NOT via rkllm_set_function_tools().
+
+**Solution:** Inject tool definitions into the system message content using Qwen3's expected format:
+- System prompt wrapped in <tools>...</tools> tags
+- Tool calls emitted as function-name XML blocks
+
+## External Resources Reference (Additional)
+
+| Resource | Location | Used By | Purpose |
+|----------|----------|---------|---------|
+| Rockchip RKLLM SDK Documentation | https://github.com/airockchip/rknn-llm/blob/main/doc/Rockchip_RKLLM_SDK_EN_1.3.1.pdf | All | Official Rockchip RKLLM SDK documentation (PDF, 4MB) |
+| Rockchip rknn-llm reference server | https://github.com/airockchip/rknn-llm/tree/main/examples/rkllm_server_demo | Design reference | Reference implementation for RKLLM server integration (chat template, sampling params, CPU affinity, callback pattern) |
+| rknn-llm Server Demo README | https://github.com/airockchip/rknn-llm/blob/main/examples/rkllm_server_demo/README.md | `rkllm-shell/src/server/apis/chat.rs` | Function calling (tool use) guide, Qwen3 XML format specification, tool response format |
+| Qwen3-VL-8B model config | /home/vanko/models/Qwen3-VL-8B-Instruct_RK3588_w8a8.rkllm.json | Model loading | Sidecar config: model_family=qwen3, tool_calling_format=qwen3_xml |
+| Qwen3.5-9B model config | /home/vanko/models/qwen3.5-9b-stock-w8a8-g512-rk3588-ctx8192.rkllm.json | Model loading | Sidecar config: model_family=qwen3, tool_calling_format=qwen3_xml |
+| Qwen2.5-7B model config | /home/vanko/models/Qwen2.5-7B-Coder-Instruct-rkllm/Qwen2.5-Coder-7B-Instruct.rkllm.json | Model loading | Sidecar config: model_family=qwen2, tool_calling_format=qwen2_xml (tool calling not supported in this export) |

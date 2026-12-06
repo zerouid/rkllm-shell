@@ -72,7 +72,27 @@ fn default_template_for_family(family: &ModelFamily) -> String {
                 .to_string()
         }
         ModelFamily::Qwen2 => {
-            "alsystem\n{{ system }}aluser\n{{ user }}alassistant\n"
+            "langsystem\n{{ system }}lang\nlanguser\n{{ user }}lang\nlangassistant\n"
+                .to_string()
+        }
+        ModelFamily::Llama31 => {
+            "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n{{ system }}<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{{ user }}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+                .to_string()
+        }
+        ModelFamily::DeepSeek => {
+            "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n{{ system }}<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{{ user }}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+                .to_string()
+        }
+        ModelFamily::Gemma3 => {
+            "<bos><start_of_turn>user\n{{ system }}\n{{ user }}<end_of_turn>\n<start_of_turn>model\n"
+                .to_string()
+        }
+        ModelFamily::Mistral => {
+            "<<SYS>>\n{{ system }}\n<</SYS>>\n\n{{ user }}\n"
+                .to_string()
+        }
+        ModelFamily::Hermes => {
+            "langsystem\n{{ system }}lang\nlanguser\n{{ user }}lang\nlangassistant\n"
                 .to_string()
         }
         ModelFamily::Generic | ModelFamily::Other(_) => {
@@ -105,9 +125,11 @@ mod tests {
         let tmpl = ChatTemplate::from_config(&config, "qwen2.5-7b.rkllm");
         let rendered = tmpl.render("You are a helpful assistant", "Hello");
 
-        assert!(rendered.contains("<|System|>:"));
-        assert!(rendered.contains("<|User|>:"));
-        assert!(rendered.contains("<|Assistant|>:"));
+        assert!(rendered.contains("langsystem\n"));
+        assert!(rendered.contains("You are a helpful assistant"));
+        assert!(rendered.contains("languser\n"));
+        assert!(rendered.contains("Hello"));
+        assert!(rendered.contains("langassistant\n"));
     }
 
     #[test]
@@ -133,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             ChatTemplate::from_config(&config, "llama-3.rkllm").family(),
-            ModelFamily::Generic
+            ModelFamily::Llama31
         );
     }
 

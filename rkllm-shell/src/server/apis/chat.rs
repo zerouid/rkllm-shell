@@ -107,7 +107,7 @@ pub(crate) fn build_tools_system_prompt(
     match tool_format {
         ToolCallingFormat::Qwen3XML => build_qwen35_tools_system_prompt(tools_json, user_system_prompt),
         ToolCallingFormat::Qwen2XML => build_qwen2_tools_system_prompt(tools_json, user_system_prompt),
-        ToolCallingFormat::None => user_system_prompt.to_string(),
+        _ => user_system_prompt.to_string(),
     }
 }
 
