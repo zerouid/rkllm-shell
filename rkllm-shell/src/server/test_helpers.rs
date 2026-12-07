@@ -252,6 +252,26 @@ pub fn test_config() -> crate::config::Config {
     config
 }
 
+/// Returns true if the code is running in a CI environment (e.g. GitHub Actions).
+/// Device-dependent tests (requiring RK3588 NPU hardware or real model files)
+/// should call this at the start and skip if true.
+pub fn is_ci() -> bool {
+    std::env::var("CI").is_ok() || std::env::var("GITHUB_ACTIONS").is_ok()
+}
+
+/// Skips the current test if running in a CI environment.
+/// Use this at the start of any test that requires RK3588 NPU hardware
+/// or real model files that are not available in CI.
+#[macro_export]
+macro_rules! skip_if_ci {
+    () => {
+        if crate::server::test_helpers::is_ci() {
+            eprintln!("Skipping device-dependent test on CI (no RK3588 NPU or model files)");
+            return;
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
