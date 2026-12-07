@@ -114,10 +114,10 @@ cd "${PROJECT_DIR}"
 
 if [[ "${CARGO_BUILD_MODE}" == "release" ]]; then
     sudo -u "${BUILD_USER}" "${CARGO_BIN}" build --release
-    BINARY_PATH="${PROJECT_DIR}/rkllm-shell/target/release/rkllm-shell"
+    BINARY_PATH="${PROJECT_DIR}/target/release/rkllm-shell"
 else
     sudo -u "${BUILD_USER}" "${CARGO_BIN}" build
-    BINARY_PATH="${PROJECT_DIR}/rkllm-shell/target/debug/rkllm-shell"
+    BINARY_PATH="${PROJECT_DIR}/target/debug/rkllm-shell"
 fi
 
 if [[ ! -x "${BINARY_PATH}" ]]; then
