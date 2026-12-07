@@ -176,6 +176,28 @@ echo "  ${LOG_DIR}"
 echo ""
 
 # ---------------------------------------------------------------------------
+# Ensure model directory is accessible by the service user
+# ---------------------------------------------------------------------------
+echo "[4b/7] Setting model directory permissions..."
+
+# Make model directory traversable and readable by the service user
+chmod o+rx "$(dirname "${MODEL_DIR}")" 2>/dev/null || true
+chmod o+rx "${MODEL_DIR}" 2>/dev/null || true
+
+# Make model files readable by the service user
+find "${MODEL_DIR}" -name "*.rkllm" -exec chmod o+r {} \; 2>/dev/null || true
+
+# If model directory is under a user's home, make parent dirs traversable
+PARENT_DIR="$(dirname "${MODEL_DIR}")"
+while [[ "${PARENT_DIR}" != "/" && "${PARENT_DIR}" != "/home" ]]; do
+    chmod o+x "${PARENT_DIR}" 2>/dev/null || true
+    PARENT_DIR="$(dirname "${PARENT_DIR}")"
+done
+
+echo "Model directory permissions set."
+echo ""
+
+# ---------------------------------------------------------------------------
 # Install binary
 # ---------------------------------------------------------------------------
 echo "[5/7] Installing binary..."
@@ -231,7 +253,7 @@ Wants=network.target
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_GROUP}
-WorkingDirectory=${MODEL_DIR}
+WorkingDirectory=${CONFIG_DIR}
 ExecStart=${BINARY_DEST} serve --config ${CONFIG_FILE}
 Restart=on-failure
 RestartSec=5
