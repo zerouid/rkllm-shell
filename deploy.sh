@@ -18,7 +18,7 @@ set -euo pipefail
 # Configuration
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROJECT_DIR="${SCRIPT_DIR}"
 CARGO_BUILD_MODE="${CARGO_BUILD_MODE:-release}"
 SERVICE_NAME="rkllm-shell"
 SERVICE_USER="rkllm-shell"
