@@ -8,6 +8,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # GitHub Actions sets CI=true automatically. Device-dependent tests
+  # (requiring RK3588 NPU hardware or real model files) should call
+  # skip_if_ci!() at their start to skip on CI.
 
 jobs:
   build:
