@@ -15,9 +15,10 @@ use crate::server::{
     rkllm_runtime::CompletionRequest,
     AppState,
 };
+use rkllm_api_sys::RKLLMSamplingParam;
 
 /// Detect if a model name indicates a Qwen model that uses ChatML format
-fn is_qwen_model(model: &str) -> bool {
+pub(crate) fn is_qwen_model(model: &str) -> bool {
     let model_lower = model.to_lowercase();
     model_lower.contains("qwen")
 }
@@ -42,18 +43,18 @@ pub async fn generate_completion(
         .map_err(axum::response::ErrorResponse::from)?;
 
     // Build the prompt string using model-appropriate chat template.
-    // Qwen models use ChatML format: 角色\ncontent\n
+    // Qwen models use ChatML format: lang{role}\n{content}lang\n
     let prompt = if is_qwen_model(&request.model) {
         let mut prompt = String::new();
         if let Some(ref sys) = request.system {
-            prompt.push_str("\u{3000}system\u{3001}\n");
+            prompt.push_str("langsystem\n");
             prompt.push_str(sys);
-            prompt.push_str("\n");
+            prompt.push_str("lang\n");
         }
-        prompt.push_str("\u{3000}user\u{3001}\n");
+        prompt.push_str("languser\n");
         prompt.push_str(&request.prompt);
         prompt.push_str("\n");
-        prompt.push_str("\u{3000}assistant\u{3001}\n");
+        prompt.push_str("langassistant\n");
         prompt
     } else {
         let mut messages = Vec::new();
@@ -64,7 +65,32 @@ pub async fn generate_completion(
         messages.join("\n")
     };
 
-    let rx = model.run_inference(vec![prompt]);
+    // Build per-run sampling params from request options
+    let sampling = RKLLMSamplingParam {
+        top_k: request.options.top_k,
+        top_p: request.options.top_p,
+        temperature: request.options.temperature,
+        repeat_penalty: request.options.repeat_penalty,
+        frequency_penalty: 0.0,
+        presence_penalty: 0.0,
+        mirostat: 0,
+        mirostat_tau: 5.0,
+        mirostat_eta: 0.1,
+    };
+    let max_new_tokens = if request.options.num_predict > 0 {
+        request.options.num_predict
+    } else {
+        -1
+    };
+
+    let rx = model.run_inference_with_params(
+        vec![prompt.clone()],
+        Some("user".to_string()),
+        false,
+        Some(sampling),
+        max_new_tokens,
+    );
+    log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;
 

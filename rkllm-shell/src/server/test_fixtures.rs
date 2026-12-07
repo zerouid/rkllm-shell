@@ -19,12 +19,14 @@ pub fn simple_chat_request(model: &str) -> ChatCompletionRequest {
                 content: "You are a helpful assistant".into(),
                 thunking: None,
                 images: None,
+                tool_calls: None,
             },
             ChatCompletionRequestMessage {
                 role: Role::User,
                 content: "Hello".into(),
                 thunking: None,
                 images: None,
+                tool_calls: None,
             },
         ],
         stream: false,
@@ -33,6 +35,7 @@ pub fn simple_chat_request(model: &str) -> ChatCompletionRequest {
         max_tokens: None,
         keep_alive: Duration::from_secs(300),
         options: default_model_options(),
+        tools: None,
     }
 }
 
@@ -45,6 +48,7 @@ pub fn chat_request_with_image(model: &str, image_base64: &str) -> ChatCompletio
             content: "Describe this image".into(),
             thunking: None,
             images: Some(vec![image_base64.into()]),
+            tool_calls: None,
         }],
         stream: false,
         temperature: 0.8,
@@ -52,6 +56,7 @@ pub fn chat_request_with_image(model: &str, image_base64: &str) -> ChatCompletio
         max_tokens: None,
         keep_alive: Duration::from_secs(300),
         options: default_model_options(),
+        tools: None,
     }
 }
 
@@ -93,11 +98,13 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         messages: vec![
             OpenAiMessage {
                 role: "system".into(),
-                content: OpenAiContent::Text("You are a helpful assistant".into()),
+                content: Some(OpenAiContent::Text("You are a helpful assistant".into())),
+                tool_calls: None,
             },
             OpenAiMessage {
                 role: "user".into(),
-                content: OpenAiContent::Text("Hello".into()),
+                content: Some(OpenAiContent::Text("Hello".into())),
+                tool_calls: None,
             },
         ],
         stream: false,
@@ -105,6 +112,8 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         top_p: 0.9,
         max_tokens: None,
         keep_alive: Duration::from_secs(300),
+        tools: None,
+        tool_choice: None,
     }
 }
 
@@ -121,13 +130,16 @@ pub fn openai_chat_request_with_image(model: &str, image_base64: &str) -> OpenAi
         model: model.into(),
         messages: vec![OpenAiMessage {
             role: "user".into(),
-            content: OpenAiContent::Text("Describe this image".into()),
+            content: Some(OpenAiContent::Text("Describe this image".into())),
+            tool_calls: None,
         }],
         stream: false,
         temperature: 0.8,
         top_p: 0.9,
         max_tokens: None,
         keep_alive: Duration::from_secs(300),
+        tools: None,
+        tool_choice: None,
     }
 }
 
@@ -199,6 +211,7 @@ pub mod scenarios {
             content: "x".repeat(10000),
             thunking: None,
             images: None,
+            tool_calls: None,
         });
         req
     }

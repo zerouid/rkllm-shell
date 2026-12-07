@@ -1,6 +1,8 @@
 #![allow(unused_variables)]
 pub mod apis;
 pub mod api_models;
+pub mod model_config;
+pub mod chat_template;
 pub mod rkllm_runtime;
 mod defaults;
 mod vision;

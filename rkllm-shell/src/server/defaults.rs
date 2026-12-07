@@ -27,7 +27,7 @@ pub fn default_num_predict() -> i32 {
 }
 
 pub fn default_top_k() -> i32 {
-    40
+    1
 }
 
 pub fn default_top_p() -> f32 {
