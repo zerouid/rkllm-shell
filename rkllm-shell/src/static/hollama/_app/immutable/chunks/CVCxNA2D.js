@@ -1,0 +1,1 @@
+import{Bt as e,G as t,R as n,Tt as r,U as i,jt as a}from"./BOY5NvZp.js";import"./xihTtKlq.js";var o=t(`<p class="align-center flex h-full w-full items-center justify-center text-balance p-4 text-center text-muted"><!></p>`);function s(t,s){var c=o(),l=r(c);n(l,()=>s.children??e),a(c),i(t,c)}export{s as t};

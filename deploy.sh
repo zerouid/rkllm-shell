@@ -205,9 +205,28 @@ echo "Installed binary to: ${BINARY_DEST}"
 echo ""
 
 # ---------------------------------------------------------------------------
+# Install static web UI files next to the binary
+# ---------------------------------------------------------------------------
+echo "[6/7] Installing static web UI files..."
+
+STATIC_SRC="${PROJECT_DIR}/rkllm-shell/src/static/hollama"
+STATIC_DEST="${INSTALL_DIR}/static/hollama"
+
+if [ -d "${STATIC_SRC}" ]; then
+    rm -rf "${STATIC_DEST}" 2>/dev/null || true
+    cp -r "${STATIC_SRC}" "${STATIC_DEST}"
+    chown -R root:root "${STATIC_DEST}"
+    chmod -R 755 "${STATIC_DEST}"
+    echo "Installed static files to: ${STATIC_DEST}"
+else
+    echo "WARNING: Static directory not found at ${STATIC_SRC}"
+fi
+echo ""
+
+# ---------------------------------------------------------------------------
 # Create config file
 # ---------------------------------------------------------------------------
-echo "[6/7] Creating configuration file..."
+echo "[7/7] Creating configuration file..."
 
 CONFIG_FILE="${CONFIG_DIR}/config.yaml"
 

@@ -18,7 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::{net::SocketAddr, time::Duration};
 
 use axum::{
+    body::Bytes,
+    http::{header, HeaderValue, StatusCode},
     routing::{delete, get, post},
+    response::IntoResponse,
     Router,
 };
 use apis::{
@@ -30,6 +33,7 @@ use apis::{
         show_model_info,
     },
 };
+use mime_guess::mime;
 use owo_colors::OwoColorize;
 use rkllm_runtime::RkllmRuntime;
 use tokio::{sync::oneshot, time::sleep};
@@ -39,6 +43,11 @@ use crate::error::Result;
 use crate::server::api_models::*;
 use crate::server::rig_provider::RkllmClient;
 use utoipa::OpenApi;
+
+// The OUT_DIR is baked in at build time by cargo
+const OUT_DIR: &str = env!("OUT_DIR");
+
+static HOLLAMA_STATIC_DIR: &str = concat!(env!("OUT_DIR"), "/static/hollama");
 
 // ---------------------------------------------------------------------------
 // Shared application state — accessible by all axum handlers via State<…>
@@ -102,6 +111,72 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub digest_cache: DigestCache,
     pub rig_client: RkllmClient,
+}
+
+// ---------------------------------------------------------------------------
+// Hollama static file serving
+// ---------------------------------------------------------------------------
+
+/// Serve a file from the built hollama static directory.
+/// Falls back to index.html for SPA routing when the file is not found.
+async fn serve_hollama(uri: axum::http::Uri) -> impl axum::response::IntoResponse {
+    let path = uri.path();
+    let path = path.strip_prefix('/').unwrap_or(path);
+
+    // Find the static directory: first try OUT_DIR (build time), then
+    // relative to the binary (runtime)
+    let static_dir = find_static_dir();
+
+    // Try to find the file in the static directory
+    let file_path = static_dir.join(path);
+    if file_path.is_file() {
+        if let Ok(content) = std::fs::read(&file_path) {
+            let mime_type = mime_guess::from_path(path)
+                .first()
+                .unwrap_or(mime::TEXT_PLAIN_UTF_8);
+            return (
+                [(header::CONTENT_TYPE, mime_type.to_string())],
+                content.to_vec(),
+            )
+                .into_response();
+        }
+    }
+
+    // Fall back to index.html for SPA routing
+    let index_path = static_dir.join("index.html");
+    if let Ok(content) = std::fs::read(&index_path) {
+        return (
+            [(header::CONTENT_TYPE, mime::TEXT_HTML_UTF_8.to_string())],
+            content.to_vec(),
+        )
+            .into_response();
+    }
+
+    // Last resort: empty response
+    (StatusCode::NOT_FOUND, "Not found").into_response()
+}
+
+/// Find the hollama static directory: first try OUT_DIR (build time),
+/// then relative to the binary (runtime).
+fn find_static_dir() -> std::path::PathBuf {
+    // First try OUT_DIR (set at build time)
+    let out_dir_path = std::path::Path::new(HOLLAMA_STATIC_DIR);
+    if out_dir_path.is_dir() {
+        return out_dir_path.to_path_buf();
+    }
+
+    // Fall back to relative to the binary
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let bin_static_dir = exe_dir.join("static/hollama");
+            if bin_static_dir.is_dir() {
+                return bin_static_dir;
+            }
+        }
+    }
+
+    // Last resort: return OUT_DIR even if it doesn't exist (will produce 404s)
+    HOLLAMA_STATIC_DIR.into()
 }
 
 // ---------------------------------------------------------------------------
@@ -187,7 +262,8 @@ pub async fn run_server(
 
     let openapi = ApiDoc::openapi();
     let app = Router::new()
-        .route("/", get(|| async { "Hello, World!" }))
+        .route("/", get(serve_hollama))
+        .route("/:path", get(serve_hollama))
         .route("/api/generate", post(generate_completion))
         .route("/api/chat", post(generate_chat_completion))
         .route("/api/embed", post(generate_embeddings))
