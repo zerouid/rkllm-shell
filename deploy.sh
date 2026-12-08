@@ -219,7 +219,7 @@ STATIC_DEST="${STATIC_DIR}"
 if [ -d "${STATIC_SRC}" ]; then
     rm -rf "${STATIC_DEST}" 2>/dev/null || true
     mkdir -p "$(dirname "${STATIC_DEST}")"
-    cp -r "${STATIC_SRC}" "${STATIC_DEST}"
+    cp -r "${STATIC_SRC}/." "${STATIC_DEST}/"
     chown -R root:root "${STATIC_DEST}"
     chmod -R 755 "${STATIC_DEST}"
     echo "Installed static files to: ${STATIC_DEST}"
