@@ -16,6 +16,7 @@ const DEFAULT_CONFIG_FILE_CONTENT: &str = include_str!("default.yaml");
 pub struct Config {
     pub models_path: Option<PathBuf>,
     pub base_url: String,
+    pub static_dir: String,
 
     #[serde(skip)]
     pub dir: PathBuf,
@@ -26,6 +27,7 @@ impl Default for Config {
         Self {
             models_path: Some(PathBuf::from("./data")),
             base_url: "0.0.0.0:3000".into(),
+            static_dir: "/usr/share/rkllm-shell/hollama".into(),
             dir: PathBuf::from("."),
         }
     }

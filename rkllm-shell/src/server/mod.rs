@@ -18,7 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::{net::SocketAddr, time::Duration};
 
 use axum::{
+    body::Bytes,
+    http::{header, HeaderValue, StatusCode},
     routing::{delete, get, post},
+    response::IntoResponse,
     Router,
 };
 use apis::{
@@ -30,6 +33,7 @@ use apis::{
         show_model_info,
     },
 };
+use mime_guess::mime;
 use owo_colors::OwoColorize;
 use rkllm_runtime::RkllmRuntime;
 use tokio::{sync::oneshot, time::sleep};
@@ -39,6 +43,8 @@ use crate::error::Result;
 use crate::server::api_models::*;
 use crate::server::rig_provider::RkllmClient;
 use utoipa::OpenApi;
+
+
 
 // ---------------------------------------------------------------------------
 // Shared application state — accessible by all axum handlers via State<…>
@@ -105,6 +111,51 @@ pub struct AppState {
 }
 
 // ---------------------------------------------------------------------------
+// Hollama static file serving
+// ---------------------------------------------------------------------------
+
+/// Serve a file from the built hollama static directory.
+/// Falls back to index.html for SPA routing when the file is not found.
+async fn serve_hollama(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl axum::response::IntoResponse {
+    let path = uri.path();
+    let path = path.strip_prefix('/').unwrap_or(path);
+
+    // Find the static directory: first try OUT_DIR (build time), then
+    // relative to the binary (runtime)
+
+    // Try to find the file in the static directory
+    let file_path = static_dir.join(path);
+    if file_path.is_file() {
+        if let Ok(content) = std::fs::read(&file_path) {
+            let mime_type = mime_guess::from_path(path)
+                .first()
+                .unwrap_or(mime::TEXT_PLAIN_UTF_8);
+            return (
+                [(header::CONTENT_TYPE, mime_type.to_string())],
+                content.to_vec(),
+            )
+                .into_response();
+        }
+    }
+
+    // Fall back to index.html for SPA routing
+    let index_path = static_dir.join("index.html");
+    if let Ok(content) = std::fs::read(&index_path) {
+        return (
+            [(header::CONTENT_TYPE, mime::TEXT_HTML_UTF_8.to_string())],
+            content.to_vec(),
+        )
+            .into_response();
+    }
+
+    // Last resort: empty response
+    (StatusCode::NOT_FOUND, "Not found").into_response()
+}
+
+/// Find the hollama static directory: first try OUT_DIR (build time),
+/// then relative to the binary (runtime).
+
+// ---------------------------------------------------------------------------
 // OpenAPI spec
 // ---------------------------------------------------------------------------
 
@@ -162,6 +213,7 @@ pub struct ApiDoc;
 
 pub async fn run_server(
     base_url: &str,
+    static_dir: &str,
     config: Arc<Config>,
     shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
@@ -186,8 +238,11 @@ pub async fn run_server(
     };
 
     let openapi = ApiDoc::openapi();
+    let static_dir = std::path::PathBuf::from(static_dir);
+    let static_dir_for_routes = static_dir.clone();
     let app = Router::new()
-        .route("/", get(|| async { "Hello, World!" }))
+        .route("/", get(move |uri| serve_hollama(uri, static_dir.clone())))
+        .route("/:path", get(move |uri| serve_hollama(uri, static_dir_for_routes.clone())))
         .route("/api/generate", post(generate_completion))
         .route("/api/chat", post(generate_chat_completion))
         .route("/api/embed", post(generate_embeddings))
@@ -261,6 +316,7 @@ async fn wait_for_server(base_url: &str) -> crate::error::Result<()> {
 
 pub async fn start_background_server(
     config: &Config,
+    static_dir: &str,
 ) -> Result<(tokio::task::JoinHandle<()>, oneshot::Sender<()>)> {
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let base_url = config.base_url.clone();
@@ -268,8 +324,9 @@ pub async fn start_background_server(
     let config_arc = Arc::new(config.clone());
 
     use crate::terminal::message::write;
+    let static_dir_owned = static_dir.to_string();
     let server_handle = tokio::spawn(async move {
-        if let Err(e) = run_server(&base_url_for_server, config_arc, shutdown_rx).await {
+        if let Err(e) = run_server(&base_url_for_server, &static_dir_owned, config_arc, shutdown_rx).await {
             write::error(format!("Server error: {}", e)).ok();
         }
     });

@@ -1,0 +1,1 @@
+import{r as e}from"./CH3B179u.js";var t=((t={},n={})=>{let r=n.locale??e();return r===`ca`?`Sessions`:r===`de`?`Sitzungen`:r===`es`?`Sesiones`:r===`fr`?`Sessions`:r===`it`?`Sessioni`:r===`ja`?`セッション`:r===`ka`?`სესიები`:r===`pt-br`?`Sessões`:r===`tr`?`Oturumlar`:r===`vi`?`Các phiên`:r===`zh-cn`?`会话`:`Sessions`});export{t};

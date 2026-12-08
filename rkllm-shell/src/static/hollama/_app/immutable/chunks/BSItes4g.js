@@ -1,0 +1,1 @@
+import{r as e}from"./CH3B179u.js";var t=((t={},n={})=>{let r=n.locale??e();return r===`ca`?`Coneixement`:r===`de`?`Wissen`:r===`es`?`Conocimiento`:r===`fr`?`Connaissance`:r===`it`?`Conoscenza`:r===`ja`?`ナレッジ`:r===`ka`?`ცოდნა`:r===`pt-br`?`Conhecimento`:r===`tr`?`Bilgi`:r===`vi`?`Kiến thức`:r===`zh-cn`?`知识`:`Knowledge`});export{t};

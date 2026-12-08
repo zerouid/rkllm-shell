@@ -1,0 +1,1 @@
+import{G as e,U as t,w as n}from"./BOY5NvZp.js";import"./xihTtKlq.js";import"./wg6PJXhX.js";var r=e(`<meta name="robots" content="noindex"/>`);function i(e){n(`txwe66`,e=>{var n=r();t(e,n)})}export{i as t};

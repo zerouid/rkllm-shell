@@ -30,6 +30,8 @@ base64 = "0.22"
 anyhow = "1.0"
 minijinja = { version = "3", features = ["serde"] }
 schemars = "1.0"
+include_dir = "0.7"
+mime_guess = "2.0"
 # rig framework for AI agents
 rig = { version = "0.41", features = ["agent", "memory", "sqlite", "derive"] }
 rig-core = { version = "0.41", features = ["derive"] }

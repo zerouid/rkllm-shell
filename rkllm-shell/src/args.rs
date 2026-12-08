@@ -32,7 +32,7 @@ impl Args {
             }
             Some(command) => {
                 let is_stop = matches!(command, Command::Stop(_));
-                let (_server_handle, shutdown_tx) = crate::server::start_background_server(config).await?;
+                let (_server_handle, shutdown_tx) = crate::server::start_background_server(config, &config.static_dir).await?;
                 let tx = if is_stop {
                     Some(shutdown_tx)
                 } else {
@@ -48,7 +48,7 @@ impl Args {
                 result
             }
             None => {
-                let (_server_handle, shutdown_tx) = crate::server::start_background_server(config).await?;
+                let (_server_handle, shutdown_tx) = crate::server::start_background_server(config, &config.static_dir).await?;
                 let result = crate::commands::run_repl(config, shutdown_tx).await;
                 // When exiting the REPL via quit, the server should keep running.
                 // Forget the JoinHandle so the server task isn't aborted when
