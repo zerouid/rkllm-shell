@@ -11,5 +11,9 @@
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents"></div>
 		<script type="module" src="/_app/immutable/entry/start.BX5GsPPL.js"></script>
+		<script type="module">
+			import { start } from '/_app/immutable/entry/start.BX5GsPPL.js';
+			start({ target: document.body });
+		</script>
 	</body>
 </html>
