@@ -44,10 +44,7 @@ use crate::server::api_models::*;
 use crate::server::rig_provider::RkllmClient;
 use utoipa::OpenApi;
 
-// The OUT_DIR is baked in at build time by cargo
-const OUT_DIR: &str = env!("OUT_DIR");
 
-static HOLLAMA_STATIC_DIR: &str = concat!(env!("OUT_DIR"), "/static/hollama");
 
 // ---------------------------------------------------------------------------
 // Shared application state — accessible by all axum handlers via State<…>
@@ -119,13 +116,12 @@ pub struct AppState {
 
 /// Serve a file from the built hollama static directory.
 /// Falls back to index.html for SPA routing when the file is not found.
-async fn serve_hollama(uri: axum::http::Uri) -> impl axum::response::IntoResponse {
+async fn serve_hollama(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl axum::response::IntoResponse {
     let path = uri.path();
     let path = path.strip_prefix('/').unwrap_or(path);
 
     // Find the static directory: first try OUT_DIR (build time), then
     // relative to the binary (runtime)
-    let static_dir = find_static_dir();
 
     // Try to find the file in the static directory
     let file_path = static_dir.join(path);
@@ -158,26 +154,6 @@ async fn serve_hollama(uri: axum::http::Uri) -> impl axum::response::IntoRespons
 
 /// Find the hollama static directory: first try OUT_DIR (build time),
 /// then relative to the binary (runtime).
-fn find_static_dir() -> std::path::PathBuf {
-    // First try OUT_DIR (set at build time)
-    let out_dir_path = std::path::Path::new(HOLLAMA_STATIC_DIR);
-    if out_dir_path.is_dir() {
-        return out_dir_path.to_path_buf();
-    }
-
-    // Fall back to relative to the binary
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let bin_static_dir = exe_dir.join("static/hollama");
-            if bin_static_dir.is_dir() {
-                return bin_static_dir;
-            }
-        }
-    }
-
-    // Last resort: return OUT_DIR even if it doesn't exist (will produce 404s)
-    HOLLAMA_STATIC_DIR.into()
-}
 
 // ---------------------------------------------------------------------------
 // OpenAPI spec
@@ -237,6 +213,7 @@ pub struct ApiDoc;
 
 pub async fn run_server(
     base_url: &str,
+    static_dir: &str,
     config: Arc<Config>,
     shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
@@ -261,9 +238,11 @@ pub async fn run_server(
     };
 
     let openapi = ApiDoc::openapi();
+    let static_dir = std::path::PathBuf::from(static_dir);
+    let static_dir_for_routes = static_dir.clone();
     let app = Router::new()
-        .route("/", get(serve_hollama))
-        .route("/:path", get(serve_hollama))
+        .route("/", get(move |uri| serve_hollama(uri, static_dir.clone())))
+        .route("/:path", get(move |uri| serve_hollama(uri, static_dir_for_routes.clone())))
         .route("/api/generate", post(generate_completion))
         .route("/api/chat", post(generate_chat_completion))
         .route("/api/embed", post(generate_embeddings))
@@ -337,6 +316,7 @@ async fn wait_for_server(base_url: &str) -> crate::error::Result<()> {
 
 pub async fn start_background_server(
     config: &Config,
+    static_dir: &str,
 ) -> Result<(tokio::task::JoinHandle<()>, oneshot::Sender<()>)> {
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let base_url = config.base_url.clone();
@@ -344,8 +324,9 @@ pub async fn start_background_server(
     let config_arc = Arc::new(config.clone());
 
     use crate::terminal::message::write;
+    let static_dir_owned = static_dir.to_string();
     let server_handle = tokio::spawn(async move {
-        if let Err(e) = run_server(&base_url_for_server, config_arc, shutdown_rx).await {
+        if let Err(e) = run_server(&base_url_for_server, &static_dir_owned, config_arc, shutdown_rx).await {
             write::error(format!("Server error: {}", e)).ok();
         }
     });

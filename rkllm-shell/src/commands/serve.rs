@@ -10,6 +10,9 @@ use crate::{
 /// Start the rkllm server
 #[derive(Default, Parser)]
 pub struct Args {
+    /// Static files directory for the web UI (hollama)
+    #[arg(long, default_value = "/usr/share/rkllm-shell/hollama")]
+    pub static_dir: String,
 }
 
 async fn is_server_running(base_url: &str) -> bool {
@@ -26,7 +29,7 @@ async fn is_server_running(base_url: &str) -> bool {
     }
 }
 
-pub async fn run(config: &Config, _options: &Args) -> Result<()> {
+pub async fn run(config: &Config, options: &Args) -> Result<()> {
     let base_url = config.base_url.clone();
     
     // Check if server is already running
@@ -43,7 +46,7 @@ pub async fn run(config: &Config, _options: &Args) -> Result<()> {
         "Starting server with models path '{:?}'...",
         config.models_path
     ).yellow())?;
-
+    
     // Keep the shutdown sender alive to prevent immediate shutdown.
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     
@@ -52,8 +55,8 @@ pub async fn run(config: &Config, _options: &Args) -> Result<()> {
         tokio::signal::ctrl_c().await.ok();
         let _ = shutdown_tx.send(());
     });
-
-    crate::server::run_server(&base_url, std::sync::Arc::new(config.clone()), shutdown_rx).await?;
+    
+    crate::server::run_server(&base_url, &options.static_dir, std::sync::Arc::new(config.clone()), shutdown_rx).await?;
     write::info("server shut down".green())?;
     Ok(())
 }

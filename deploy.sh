@@ -26,6 +26,7 @@ SERVICE_GROUP="rkllm-shell"
 MODEL_DIR="/var/lib/rkllm-shell/models"
 CONFIG_DIR="/etc/rkllm-shell"
 LOG_DIR="/var/log/rkllm-shell"
+STATIC_DIR="/usr/share/rkllm-shell/hollama"
 SERVICE_PORT="3000"
 
 # Parse arguments
@@ -41,6 +42,8 @@ while [[ $# -gt 0 ]]; do
             SERVICE_PORT="$2"; shift 2 ;;
         --build-mode)
             CARGO_BUILD_MODE="$2"; shift 2 ;;
+        --static-dir)
+            STATIC_DIR="$2"; shift 2 ;;
         --help)
             echo "Usage: $0 [--model-dir PATH] [--user USER] [--group GROUP] [--port PORT] [--build-mode MODE] [--help]"
             exit 0 ;;
@@ -57,6 +60,7 @@ echo "Build mode:        ${CARGO_BUILD_MODE}"
 echo "Service user:      ${SERVICE_USER}"
 echo "Model dir:         ${MODEL_DIR}"
 echo "Config dir:        ${CONFIG_DIR}"
+echo "Static dir:        ${STATIC_DIR}"
 echo "Log dir:           ${LOG_DIR}"
 echo "Port:              ${SERVICE_PORT}"
 echo "============================================================"
@@ -210,10 +214,11 @@ echo ""
 echo "[6/7] Installing static web UI files..."
 
 STATIC_SRC="${PROJECT_DIR}/rkllm-shell/src/static/hollama"
-STATIC_DEST="${INSTALL_DIR}/static/hollama"
+STATIC_DEST="${STATIC_DIR}"
 
 if [ -d "${STATIC_SRC}" ]; then
     rm -rf "${STATIC_DEST}" 2>/dev/null || true
+    mkdir -p "$(dirname "${STATIC_DEST}")"
     cp -r "${STATIC_SRC}" "${STATIC_DEST}"
     chown -R root:root "${STATIC_DEST}"
     chmod -R 755 "${STATIC_DEST}"
@@ -264,7 +269,7 @@ Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_GROUP}
 WorkingDirectory=${CONFIG_DIR}
-ExecStart=${BINARY_DEST} --config-dir ${CONFIG_DIR} serve
+ExecStart=${BINARY_DEST} --config-dir ${CONFIG_DIR} --static-dir ${STATIC_DIR} serve
 Restart=on-failure
 RestartSec=5
 StartLimitInterval=60
@@ -308,7 +313,13 @@ echo "Binary:    ${BINARY_DEST}"
 echo "Config:    ${CONFIG_FILE}"
 echo "Models:    ${MODEL_DIR}"
 echo "Logs:      ${LOG_DIR}"
-echo "URL:       http://0.0.0.0:${SERVICE_PORT}"
+echo "STATIC_DIR:     ${STATIC_DIR}"
+echo "Server:         ${SERVICE_NAME}"
+echo "Binary:         ${BINARY_DEST}"
+echo "Config:         ${CONFIG_FILE}"
+echo "Models:         ${MODEL_DIR}"
+echo "Logs:           ${LOG_DIR}"
+echo "URL:            http://0.0.0.0:${SERVICE_PORT}"
 echo ""
 echo "Check status:   systemctl status ${SERVICE_NAME}"
 echo "View logs:      journalctl -u ${SERVICE_NAME} -f"
