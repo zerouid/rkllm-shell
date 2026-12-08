@@ -242,7 +242,7 @@ pub async fn run_server(
     let static_dir_for_routes = static_dir.clone();
     let app = Router::new()
         .route("/", get(move |uri| serve_hollama(uri, static_dir.clone())))
-        .route("/{path}", get(move |uri| serve_hollama(uri, static_dir_for_routes.clone())))
+        .route("/{*path}", get(move |uri| serve_hollama(uri, static_dir_for_routes.clone())))
         .route("/api/generate", post(generate_completion))
         .route("/api/chat", post(generate_chat_completion))
         .route("/api/embed", post(generate_embeddings))
