@@ -241,6 +241,7 @@ cat > "${CONFIG_FILE}" <<EOF
 
 models_path: "${MODEL_DIR}"
 base_url: "0.0.0.0:${SERVICE_PORT}"
+static_dir: "${STATIC_DIR}"
 EOF
 
 chown "${SERVICE_USER}:${SERVICE_GROUP}" "${CONFIG_FILE}"

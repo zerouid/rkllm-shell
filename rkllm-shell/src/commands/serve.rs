@@ -12,7 +12,7 @@ use crate::{
 pub struct Args {
     /// Static files directory for the web UI (hollama)
     #[arg(long, default_value = "/usr/share/rkllm-shell/hollama")]
-    pub static_dir: String,
+    pub static_dir: Option<String>,
 }
 
 async fn is_server_running(base_url: &str) -> bool {
@@ -56,7 +56,8 @@ pub async fn run(config: &Config, options: &Args) -> Result<()> {
         let _ = shutdown_tx.send(());
     });
     
-    crate::server::run_server(&base_url, &options.static_dir, std::sync::Arc::new(config.clone()), shutdown_rx).await?;
+    let static_dir = options.static_dir.as_deref().unwrap_or(&config.static_dir);
+    crate::server::run_server(&base_url, static_dir, std::sync::Arc::new(config.clone()), shutdown_rx).await?;
     write::info("server shut down".green())?;
     Ok(())
 }
