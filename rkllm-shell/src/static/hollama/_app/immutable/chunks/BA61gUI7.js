@@ -1,1 +1,0 @@
-import{tt as e}from"./BOY5NvZp.js";import{a as t,o as n}from"./BT0NeBuW.js";function r(){let r=e(t),i=e(n)?.models;if(!i)return[];let a=[];for(let e of r){if(a.find(t=>t.name===e.model?.name))continue;let t=i.find(t=>t.name===e.model?.name);if(t&&(a.push(t),a.length>=5))break}return a}export{r as t};
