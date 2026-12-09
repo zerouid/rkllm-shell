@@ -128,6 +128,10 @@ pub struct GenerateRequest {
     pub keep_alive: Duration,
     #[serde(default = "default_model_options")]
     pub options: crate::server::ollama_models::ModelOptions,
+    /// NPU domain ID for RK3588 (0-3). Domain 0 (0-4GB) is shared with kernel/DMA.
+    /// Use domain 1-3 for large models needing contiguous memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npu_domain_id: Option<i32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]

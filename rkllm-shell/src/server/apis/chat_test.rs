@@ -299,8 +299,8 @@ mod tests {
         let text = "...\nLet me think about this...\n答\nThe memory usage is 4GB";
         assert_eq!(strip_thinking_tags(text), "The memory usage is 4GB");
 
-        // Qwen3.5 with reasoning end tag only
-        let text = "...\nReasoning here...\n...\nFinal answer";
+        // Qwen3.5 with English answer tag (no think marker)
+        let text = "think\nReasoning here...\nanswer\nFinal answer";
         assert_eq!(strip_thinking_tags(text), "Final answer");
 
         // No thinking tags - unchanged

@@ -194,6 +194,19 @@ echo "Model directory permissions set."
 echo ""
 
 # ---------------------------------------------------------------------------
+# Stop service if running before updating the executable
+# ---------------------------------------------------------------------------
+echo "[4c/7] Stopping service if running..."
+
+if systemctl is-active --quiet "${SERVICE_NAME}" 2>/dev/null; then
+    systemctl stop "${SERVICE_NAME}"
+    echo "Service '${SERVICE_NAME}' stopped."
+else
+    echo "Service '${SERVICE_NAME}' is not running."
+fi
+echo ""
+
+# ---------------------------------------------------------------------------
 # Install binary
 # ---------------------------------------------------------------------------
 echo "[5/7] Installing binary..."

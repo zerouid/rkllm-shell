@@ -64,6 +64,12 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
                 .collect()
         });
 
+        let mut options = crate::server::defaults::default_model_options();
+        // Pass NPU domain ID from OpenAI request if provided
+        if let Some(domain_id) = req.npu_domain_id {
+            options.npu_domain_id = domain_id;
+        }
+
         OllamaChatRequest {
             model: req.model,
             messages,
@@ -72,7 +78,7 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
             top_p: req.top_p,
             max_tokens: req.max_tokens,
             keep_alive: req.keep_alive,
-            options: crate::server::defaults::default_model_options(),
+            options,
             tools,
         }
     }
@@ -231,6 +237,7 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
             keep_alive: req.keep_alive,
             tools: None,
             tool_choice: None,
+            npu_domain_id: req.npu_domain_id,
         }
     }
 }

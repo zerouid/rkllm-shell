@@ -452,6 +452,7 @@ mod tests {
             max_tokens: None,
             keep_alive: Duration::from_secs(300),
             options: crate::server::defaults::default_model_options(),
+            npu_domain_id: None,
         });
 
         let model = runtime.get_or_load_model(&request).await.unwrap();
@@ -474,6 +475,7 @@ mod tests {
             max_tokens: None,
             keep_alive: Duration::from_secs(300),
             options: crate::server::defaults::default_model_options(),
+            npu_domain_id: None,
         });
 
         let model1 = runtime.get_or_load_model(&request).await.unwrap();
@@ -542,6 +544,7 @@ mod tests {
             max_tokens: None,
             keep_alive: Duration::from_secs(300),
             options: crate::server::defaults::default_model_options(),
+            npu_domain_id: None,
         });
 
         let model = runtime.get_or_load_model(&request).await.unwrap();
@@ -569,6 +572,7 @@ mod tests {
             max_tokens: None,
             keep_alive: Duration::from_secs(300),
             options: crate::server::defaults::default_model_options(),
+            npu_domain_id: None,
         });
 
         runtime.get_or_load_model(&request).await.unwrap();

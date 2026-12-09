@@ -51,6 +51,9 @@ pub struct RkllmCompletionConfig {
     pub max_tokens: Option<u32>,
     pub keep_alive: Option<Duration>,
     pub system_prompt: Option<String>,
+    /// NPU domain ID for RK3588 (0-3). Domain 0 (0-4GB) is shared with kernel/DMA.
+    /// Use domain 1-3 for large models needing contiguous memory.
+    pub npu_domain_id: Option<i32>,
 }
 
 impl Default for RkllmCompletionConfig {
@@ -63,6 +66,7 @@ impl Default for RkllmCompletionConfig {
             max_tokens: Some(2048),
             keep_alive: Some(Duration::from_secs(300)),
             system_prompt: None,
+            npu_domain_id: None,
         }
     }
 }
@@ -165,7 +169,14 @@ impl RkllmCompletionModel {
         let request = RkllmRequest::Generate(crate::server::api_models::GenerateRequest {
             model: self.config.model_name.clone(),
             prompt: String::new(),
-            options: Default::default(),
+            options: crate::server::api_models::ollama_models::ModelOptions {
+                temperature: self.config.temperature.unwrap_or(0.7),
+                top_p: self.config.top_p.unwrap_or(0.9),
+                top_k: self.config.top_k.unwrap_or(40),
+                num_predict: self.config.max_tokens.map(|v| v as i32).unwrap_or(2048),
+                npu_domain_id: self.config.npu_domain_id.unwrap_or(crate::server::ollama_models::default_npu_domain_id()),
+                ..Default::default()
+            },
             keep_alive: self.config.keep_alive.unwrap_or_else(|| Duration::from_secs(300)),
             ..Default::default()
         });
@@ -181,6 +192,7 @@ impl RkllmCompletionModel {
                 top_p: self.config.top_p.unwrap_or(0.9),
                 top_k: self.config.top_k.unwrap_or(40),
                 num_predict: self.config.max_tokens.map(|v| v as i32).unwrap_or(2048),
+                npu_domain_id: self.config.npu_domain_id.unwrap_or(crate::server::ollama_models::default_npu_domain_id()),
                 ..Default::default()
             },
             keep_alive: self.config.keep_alive.unwrap_or_else(|| Duration::from_secs(300)),
