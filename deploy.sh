@@ -226,7 +226,7 @@ echo ""
 # ---------------------------------------------------------------------------
 echo "[6/7] Installing static web UI files..."
 
-STATIC_SRC="${PROJECT_DIR}/static/nchat"
+STATIC_SRC="${PROJECT_DIR}/frontend"
 STATIC_DEST="${STATIC_DIR}"
 
 if [ -d "${STATIC_SRC}" ]; then
