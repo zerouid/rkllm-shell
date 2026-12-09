@@ -1,1 +1,0 @@
-import{Ft as e,It as t,ft as n,o as r,s as i}from"../chunks/BOY5NvZp.js";import{i as a}from"../chunks/BT0NeBuW.js";import"../chunks/xihTtKlq.js";import{r as o}from"../chunks/Das7464x.js";function s(s,c){t(c,!0);let l=()=>i(a,`$serversStore`,u),[u,d]=r();n(()=>{l().some(e=>e.isVerified!==null)?o(`/sessions`):o(`/settings`)}),e(),d()}export{s as component};
