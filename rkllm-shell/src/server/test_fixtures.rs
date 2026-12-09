@@ -81,6 +81,7 @@ pub fn generate_request(model: &str, prompt: &str) -> GenerateRequest {
         max_tokens: None,
         keep_alive: Duration::from_secs(300),
         options: default_model_options(),
+        npu_domain_id: None,
     }
 }
 
@@ -114,6 +115,7 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         keep_alive: Duration::from_secs(300),
         tools: None,
         tool_choice: None,
+        npu_domain_id: None,
     }
 }
 
@@ -140,6 +142,7 @@ pub fn openai_chat_request_with_image(model: &str, image_base64: &str) -> OpenAi
         keep_alive: Duration::from_secs(300),
         tools: None,
         tool_choice: None,
+        npu_domain_id: None,
     }
 }
 

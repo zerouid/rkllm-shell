@@ -102,6 +102,7 @@ impl GenerateRequestBuilder {
                 max_tokens: None,
                 keep_alive: Duration::from_secs(300),
                 options: default_model_options(),
+                npu_domain_id: None,
             },
         }
     }
@@ -149,6 +150,7 @@ impl OpenAiChatRequestBuilder {
                 keep_alive: Duration::from_secs(300),
                 tools: None,
                 tool_choice: None,
+                npu_domain_id: None,
             },
         }
     }

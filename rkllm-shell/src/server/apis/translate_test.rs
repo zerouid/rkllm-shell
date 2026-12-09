@@ -105,6 +105,7 @@ mod tests {
                 },
             }]),
             tool_choice: Some(OpenAiToolChoice::String("auto".to_string())),
+            npu_domain_id: None,
         };
 
         let ollama_req: OllamaChatRequest = openai_req.into();
@@ -144,6 +145,7 @@ mod tests {
             keep_alive: Duration::from_secs(300),
             tools: None,
             tool_choice: None,
+            npu_domain_id: None,
         };
 
         let ollama_req: OllamaChatRequest = openai_req.into();

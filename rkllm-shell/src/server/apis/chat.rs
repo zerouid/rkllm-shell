@@ -400,6 +400,8 @@ pub async fn openai_chat_completions(
             stop: default_stop(),
             top_k: default_top_k(),
             min_p: default_min_p(),
+            npu_domain_id: request.npu_domain_id.unwrap_or(default_npu_domain_id()),
+            embed_flash: default_embed_flash(),
         },
         tools: request.tools.map(|t| {
             t.into_iter()
@@ -769,7 +771,14 @@ pub(crate) fn extract_function_args(args_str: &str) -> String {
 
 /// Strip Qwen thinking wrappers from generated text.
 /// Qwen3 models may wrap reasoning in think/answer tags.
+/// Qwen3.5 uses "答\n" (Chinese) as the answer marker.
 pub(crate) fn strip_thinking_tags(text: &str) -> &str {
+    // Try Chinese answer marker first (Qwen3.5)
+    if let Some(answer_idx) = text.find("答\n") {
+        let after_answer = &text[answer_idx + "答\n".len()..];
+        return after_answer;
+    }
+    // Try English answer marker (some Qwen variants)
     if let Some(answer_idx) = text.find("answer
 ") {
         let after_answer = &text[answer_idx + "answer

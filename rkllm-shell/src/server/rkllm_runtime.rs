@@ -30,6 +30,13 @@ impl CompletionRequest {
             CompletionRequest::Chat(r) => r.keep_alive,
         }
     }
+
+    pub fn npu_domain_id(&self) -> Option<u32> {
+        match self {
+            CompletionRequest::Generate(r) => r.npu_domain_id.map(|v| v as u32),
+            CompletionRequest::Chat(r) => Some(r.options.npu_domain_id as u32),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -320,13 +327,120 @@ impl RkllmModel {
 }
 
 // ---------------------------------------------------------------------------
-// Per-entry metadata kept alongside the Arc<RkllmModel>
+// NPU Domain Management for RK3588
 // ---------------------------------------------------------------------------
 
+/// RK3588 has 4 NPU domains (0-3), each with 4GB memory space
+/// Domain 0 (0-4GB) is shared with kernel/DMA, avoid for large models
+/// Domains 1-3 are preferred for large models needing contiguous memory
+const NPU_DOMAIN_COUNT: usize = 4;
+const NPU_DOMAINS_AVAILABLE: [u32; 4] = [0, 1, 2, 3];
+
+/// Tracks which NPU domain a model is loaded into
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NpuDomainId(pub u32);
+
+impl NpuDomainId {
+    pub fn new(id: u32) -> Option<Self> {
+        if id < NPU_DOMAIN_COUNT as u32 {
+            Some(Self(id))
+        } else {
+            None
+        }
+    }
+    
+    pub fn as_u32(&self) -> u32 {
+        self.0
+    }
+}
+
+/// Per-entry metadata kept alongside the Arc<RkllmModel>
 struct ModelEntry {
     // Note: AbortHandle implements Debug; RkllmModel implements Debug.
     model: Arc<RkllmModel>,
     eviction_handle: tokio::task::AbortHandle,
+    /// NPU domain this model is loaded into (0-3 on RK3588)
+    domain_id: Option<u32>,
+    /// Last access time for LRU eviction
+    last_accessed: std::time::Instant,
+}
+
+/// NPU Domain Allocator for RK3588 (4 domains: 0-3)
+struct NpuDomainAllocator {
+    /// Tracks which domains are in use and by which model
+    domains: [Option<String>; 4], // None = free, Some(model_key) = occupied
+    /// LRU order for eviction (most recent at end)
+    lru_order: Vec<u32>,
+}
+
+impl NpuDomainAllocator {
+    fn new() -> Self {
+        Self {
+            domains: [None, None, None, None],
+            lru_order: Vec::new(),
+        }
+    }
+    
+    /// Try to allocate a domain for the given model.
+    /// Returns the domain_id if successful, None if all domains are full.
+    fn allocate(&mut self, model_key: &str, preferred_domain: Option<u32>) -> Option<u32> {
+        // First, try preferred domain if specified
+        if let Some(pref) = preferred_domain {
+            if pref < 4 && self.domains[pref as usize].is_none() {
+                self.domains[pref as usize] = Some(pref.to_string());
+                self.lru_order.push(pref);
+                return Some(pref);
+            }
+        }
+        
+        // Find first free domain (prefer 1, 2, 3 over 0 for large models)
+        for &domain_id in &[1, 2, 3, 0] {
+            if self.domains[domain_id as usize].is_none() {
+                self.domains[domain_id as usize] = Some(String::new()); // placeholder
+                self.lru_order.push(domain_id);
+                return Some(domain_id);
+            }
+        }
+        
+        None // All domains full
+    }
+    
+    /// Release a domain
+    fn release(&mut self, domain_id: u32) {
+        if (domain_id as usize) < self.domains.len() {
+            self.domains[domain_id as usize] = None;
+            self.lru_order.retain(|&d| d != domain_id);
+        }
+    }
+    
+    /// Get the least recently used domain for eviction
+    fn get_lru_domain(&self) -> Option<u32> {
+        self.lru_order.first().copied()
+    }
+    
+    /// Mark a domain as recently used
+    fn touch(&mut self, domain_id: u32) {
+        if let Some(pos) = self.lru_order.iter().position(|&d| d == domain_id) {
+            self.lru_order.remove(pos);
+        }
+        self.lru_order.push(domain_id);
+    }
+    
+    /// Get the domain assigned to a model
+    fn get_domain(&self, model_key: &str) -> Option<u32> {
+        self.domains.iter().position(|d| d.as_deref() == Some(model_key))
+            .map(|i| i as u32)
+    }
+    
+    /// Check if a domain is free
+    fn is_free(&self, domain_id: u32) -> bool {
+        (domain_id as usize) < self.domains.len() && self.domains[domain_id as usize].is_none()
+    }
+    
+    /// Get number of free domains
+    fn free_count(&self) -> usize {
+        self.domains.iter().filter(|d| d.is_none()).count()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +451,8 @@ struct ModelEntry {
 pub struct RkllmRuntime {
     running_models: Arc<Mutex<HashMap<String, ModelEntry>>>,
     models_path: Arc<PathBuf>,
+    /// NPU domain allocator for RK3588 (4 domains: 0-3)
+    domain_allocator: Arc<Mutex<NpuDomainAllocator>>,
 }
 
 impl RkllmRuntime {
@@ -344,6 +460,7 @@ impl RkllmRuntime {
         RkllmRuntime {
             running_models: Arc::new(Mutex::new(HashMap::new())),
             models_path: Arc::new(models_path),
+            domain_allocator: Arc::new(Mutex::new(NpuDomainAllocator::new())),
         }
     }
 
@@ -374,6 +491,11 @@ impl RkllmRuntime {
                 let eviction_handle =
                     self.spawn_eviction_task(key.clone(), keep_alive);
                 entry.eviction_handle = eviction_handle;
+                // Update LRU
+                if let Some(domain_id) = entry.domain_id {
+                    self.domain_allocator.lock().unwrap().touch(entry.domain_id.unwrap());
+                }
+                entry.last_accessed = std::time::Instant::now();
                 return Ok(entry.model.clone());
             }
         }
@@ -388,6 +510,14 @@ impl RkllmRuntime {
         );
         let model = Arc::new(RkllmModel::new(ThreadSafeLLMHandle::new(handle), model_path));
 
+        // Allocate NPU domain for this model
+        let domain_id = {
+            let mut allocator = self.domain_allocator.lock().unwrap();
+            // Use preferred domain from request options, or auto-allocate
+            let preferred = request.npu_domain_id();
+            allocator.allocate(&key, preferred)
+        };
+
         let eviction_handle = self.spawn_eviction_task(key.clone(), keep_alive);
 
         {
@@ -396,6 +526,8 @@ impl RkllmRuntime {
             models.entry(key).or_insert(ModelEntry {
                 model: model.clone(),
                 eviction_handle,
+                domain_id,
+                last_accessed: std::time::Instant::now(),
             });
         }
 
@@ -412,10 +544,15 @@ impl RkllmRuntime {
         duration: Duration,
     ) -> tokio::task::AbortHandle {
         let map = self.running_models.clone();
+        let domain_allocator = self.domain_allocator.clone();
         let join = tokio::spawn(async move {
             tokio::time::sleep(duration).await;
             let mut models = map.lock().unwrap();
             if let Some(entry) = models.remove(&key) {
+                // Release the NPU domain back to the allocator
+                if let Some(domain_id) = entry.domain_id {
+                    domain_allocator.lock().unwrap().release(entry.domain_id.unwrap());
+                }
                 // Arc<RkllmModel> is dropped here → Drop calls rkllm_destroy
                 // (unless another caller still holds a clone).
                 drop(entry);
@@ -438,6 +575,32 @@ impl RkllmRuntime {
         0
     }
 
+    /// Auto-tune context length based on model parameter size from filename.
+    /// Looks for patterns like "7b", "14b", "32b", "72b", "1b", "3b", "9b", "0.5b"
+    fn auto_tune_context_len(model_name: &str) -> i32 {
+        let lower = model_name.to_lowercase();
+        // Check for parameter size patterns
+        let param_size = if lower.contains("72b") { 72 }
+        else if lower.contains("32b") { 32 }
+        else if lower.contains("14b") { 14 }
+        else if lower.contains("9b") { 9 }
+        else if lower.contains("7b") { 7 }
+        else if lower.contains("3b") { 3 }
+        else if lower.contains("1b") || lower.contains("1.5b") || lower.contains("2b") { 1 }
+        else if lower.contains("0.5b") { 0 }
+        else { 0 };
+
+        match param_size {
+            0 => 2048,    // 0.5B - tiny
+            1..=3 => 4096,  // 1B-3B
+            7..=9 => 8192,  // 7B-9B
+            14 => 4096,     // 14B - reduce ctx for memory
+            32 => 2048,     // 32B
+            72 => 1024,     // 72B
+            _ => 4096,      // default
+        }
+    }
+
     /// Runs `rkllm_init` in a blocking thread so the tokio executor is not
     /// stalled by the (potentially long) model-loading operation.
     async fn init_model_async(
@@ -456,10 +619,22 @@ impl RkllmRuntime {
         let repeat_penalty = options.repeat_penalty;
         let max_new_tokens = options.num_predict;
         let max_context_len = options.num_ctx;
+        // NPU domain ID (0-3 on RK3588). Domain 0 (0-4GB) is shared with kernel/DMA.
+        // Use domain 1-3 for large models needing contiguous memory.
+        let npu_domain_id = options.npu_domain_id;
+        // embed_flash: keep embedding table on flash/mmap instead of NPU memory
+        let embed_flash = options.embed_flash;
 
         // Try to detect context length from model filename (e.g., "ctx8192")
         let detected_ctx = Self::detect_context_len_from_model_name(model_name);
-        let final_ctx_len = if detected_ctx > 0 { detected_ctx } else { max_context_len };
+        // Auto-tune context length based on model parameter size if not explicitly set
+        let final_ctx_len = if detected_ctx > 0 {
+            detected_ctx
+        } else if max_context_len > 0 {
+            max_context_len
+        } else {
+            Self::auto_tune_context_len(model_name)
+        };
 
         let result = tokio::task::spawn_blocking(move || {
             let model_path_cstr =
@@ -476,8 +651,8 @@ impl RkllmRuntime {
             param.max_new_tokens = max_new_tokens;
             param.max_context_len = final_ctx_len;
             param.skip_special_token = true;
-            param.extend_param.base_domain_id = 0;
-            param.extend_param.embed_flash = 1;
+            param.extend_param.base_domain_id = npu_domain_id;
+            param.extend_param.embed_flash = if embed_flash { 1 } else { 0 };
 
             let callback_fn: unsafe extern "C" fn(
                 *mut RKLLMResult,

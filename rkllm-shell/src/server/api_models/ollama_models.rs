@@ -86,7 +86,7 @@ pub struct ModelDetails {
 // Shared types
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Serialize, Deserialize, Clone, ToSchema, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
 pub struct ModelOptions {
     pub num_ctx: i32,
     pub repeat_last_n: i32,
@@ -98,7 +98,40 @@ pub struct ModelOptions {
     pub top_k: i32,
     pub top_p: f32,
     pub min_p: f32,
+    /// NPU memory domain ID (0-3 on RK3588). Domain 0 (0-4GB) is shared with kernel/DMA.
+    /// Use domain 1-3 for large models needing contiguous memory.
+    #[serde(default = "default_npu_domain_id")]
+    pub npu_domain_id: i32,
+    /// Keep embedding table on flash/mmap instead of pinning in NPU memory.
+    /// Saves ~200-500MB IOVA on large-vocabulary models (Qwen2.5/Qwen3).
+    #[serde(default = "default_embed_flash")]
+    pub embed_flash: bool,
+}
+
+impl Default for ModelOptions {
+    fn default() -> Self {
+        Self {
+            num_ctx: crate::server::defaults::default_context_window(),
+            repeat_last_n: crate::server::defaults::default_repeat_last_n(),
+            repeat_penalty: crate::server::defaults::default_repeat_penalty(),
+            temperature: crate::server::defaults::default_temperature(),
+            seed: crate::server::defaults::default_seed(),
+            stop: crate::server::defaults::default_stop(),
+            num_predict: crate::server::defaults::default_num_predict(),
+            top_k: crate::server::defaults::default_top_k(),
+            top_p: crate::server::defaults::default_top_p(),
+            min_p: crate::server::defaults::default_min_p(),
+            npu_domain_id: crate::server::ollama_models::default_npu_domain_id(),
+            embed_flash: crate::server::defaults::default_embed_flash(),
+        }
+    }
 }
 
 // Re-export defaults for external use
 pub use crate::server::defaults::*;
+
+/// Default NPU domain ID for RK3588 (0-3). Domain 0 (0-4GB) is shared with kernel/DMA.
+/// Use 1-3 for large models needing contiguous memory.
+pub fn default_npu_domain_id() -> i32 {
+    1
+}
