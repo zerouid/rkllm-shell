@@ -111,17 +111,14 @@ pub struct AppState {
 }
 
 // ---------------------------------------------------------------------------
-// Hollama static file serving
+// Generic static UI serving
 // ---------------------------------------------------------------------------
 
-/// Serve a file from the built hollama static directory.
+/// Serve a file from the static UI directory.
 /// Falls back to index.html for SPA routing when the file is not found.
-async fn serve_hollama(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl axum::response::IntoResponse {
+async fn serve_ui(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl axum::response::IntoResponse {
     let path = uri.path();
     let path = path.strip_prefix('/').unwrap_or(path);
-
-    // Find the static directory: first try OUT_DIR (build time), then
-    // relative to the binary (runtime)
 
     // Try to find the file in the static directory
     let file_path = static_dir.join(path);
@@ -152,7 +149,7 @@ async fn serve_hollama(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> 
     (StatusCode::NOT_FOUND, "Not found").into_response()
 }
 
-/// Find the hollama static directory: first try OUT_DIR (build time),
+/// Find the static UI directory: first try OUT_DIR (build time),
 /// then relative to the binary (runtime).
 
 // ---------------------------------------------------------------------------
@@ -241,8 +238,8 @@ pub async fn run_server(
     let static_dir = std::path::PathBuf::from(static_dir);
     let static_dir_for_routes = static_dir.clone();
     let app = Router::new()
-        .route("/", get(move |uri| serve_hollama(uri, static_dir.clone())))
-        .route("/{*path}", get(move |uri| serve_hollama(uri, static_dir_for_routes.clone())))
+        .route("/", get(move |uri| serve_ui(uri, static_dir.clone())))
+        .route("/{*path}", get(move |uri| serve_ui(uri, static_dir_for_routes.clone())))
         .route("/api/generate", post(generate_completion))
         .route("/api/chat", post(generate_chat_completion))
         .route("/api/embed", post(generate_embeddings))
