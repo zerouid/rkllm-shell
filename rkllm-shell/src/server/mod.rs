@@ -13,7 +13,7 @@ mod test_fixtures;
 pub mod rig_provider;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{net::SocketAddr, time::Duration};
 
@@ -115,7 +115,8 @@ pub struct AppState {
 // ---------------------------------------------------------------------------
 
 /// Serve a file from the static UI directory.
-/// Falls back to index.html for SPA routing when the file is not found.
+/// Falls back to index.html for SPA routing (extensionless paths) when the file
+/// is not found. Asset requests (with file extensions) return 404 if missing.
 async fn serve_ui(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl axum::response::IntoResponse {
     let path = uri.path();
     let path = path.strip_prefix('/').unwrap_or(path);
@@ -135,14 +136,22 @@ async fn serve_ui(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl 
         }
     }
 
-    // Fall back to index.html for SPA routing
-    let index_path = static_dir.join("index.html");
-    if let Ok(content) = std::fs::read(&index_path) {
-        return (
-            [(header::CONTENT_TYPE, mime::TEXT_HTML_UTF_8.to_string())],
-            content.to_vec(),
-        )
-            .into_response();
+    // Only fall back to index.html for SPA routes (paths without a file extension).
+    // Asset requests (.png, .ico, .css, .js, etc.) that are missing should return 404.
+    let has_extension = Path::new(path)
+        .extension()
+        .map(|e| !e.is_empty())
+        .unwrap_or(false);
+
+    if !has_extension {
+        let index_path = static_dir.join("index.html");
+        if let Ok(content) = std::fs::read(&index_path) {
+            return (
+                [(header::CONTENT_TYPE, mime::TEXT_HTML_UTF_8.to_string())],
+                content.to_vec(),
+            )
+                .into_response();
+        }
     }
 
     // Last resort: empty response

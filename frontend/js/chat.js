@@ -1,3 +1,151 @@
+// Chat state variables
+let currentTypingIndicator = null;
+let currentBotMessage = null;
+let sessionStartTime = null;
+let lastRoutingInfo = null;
+let rawOutputBuffer = "";
+let userVotes = new Map();
+
+// One-time cleanup: Remove legacy localStorage data (migrated to sessionStorage in v0.1.5)
+if (localStorage.getItem('broke_chat_history') || localStorage.getItem('broke_selected_model')) {
+    console.log('[CLEANUP] Removing legacy localStorage data...');
+    localStorage.removeItem('broke_chat_history');
+    localStorage.removeItem('broke_selected_model');
+    console.log('[CLEANUP] Legacy data removed');
+}
+
+let conversationHistory = JSON.parse(sessionStorage.getItem('broke_chat_history') || '[]');
+let lastSelectedModel = sessionStorage.getItem('broke_selected_model') || '';
+
+// Streaming control
+let currentReader = null;
+let currentController = null;
+let isStreaming = false;
+
+function sanitizeHistoryForStorage(history) {
+    return history.map(msg => {
+        if (Array.isArray(msg.content)) {
+            return {
+                ...msg,
+                content: msg.content.map(part => {
+                    if (part.type === 'image_url' && part.image_url?.url?.startsWith('data:')) {
+                        return { type: 'image_url', image_url: { url: '[IMAGE_DATA_REMOVED]' } };
+                    }
+                    if (part.type === 'input_audio' && typeof part.input_audio?.data === 'string' && part.input_audio.data.length > 0) {
+                        return { type: 'input_audio', input_audio: { ...part.input_audio, data: '[AUDIO_DATA_REMOVED]' } };
+                    }
+                    return part;
+                })
+            };
+        }
+        return msg;
+    });
+}
+
+function saveConversationHistory() {
+    try {
+        const sanitized = sanitizeHistoryForStorage(conversationHistory);
+        sessionStorage.setItem('broke_chat_history', JSON.stringify(sanitized));
+    } catch (e) {
+        console.warn('[STORAGE] Failed to save history:', e.message);
+    }
+}
+
+function sanitizeHistoryForAPI(history) {
+    const lastIndex = history.length - 1;
+    return history.map((msg, index) => {
+        if (!Array.isArray(msg.content)) return msg;
+        const isLastUserMessage = index === lastIndex && msg.role === 'user';
+        const filteredParts = msg.content.filter(part => {
+            if (part.type === 'image_url') {
+                const url = part.image_url?.url;
+                if (!url || url === '[IMAGE_DATA_REMOVED]') return false;
+            }
+            if (part.type === 'input_audio') {
+                if (!isLastUserMessage) return false;
+                const data = part.input_audio?.data;
+                if (!data || data === '[AUDIO_DATA_REMOVED]') return false;
+            }
+            return true;
+        });
+        return { ...msg, content: filteredParts.length > 0 ? filteredParts : '' };
+    });
+}
+
+window.deleteMessage = function(messageHash) {
+    if (!messageHash) return;
+    if (isStreaming) {
+        console.warn('[DELETE] Cannot delete messages while streaming');
+        return;
+    }
+    if (!confirm('Delete this message? This will remove it from the conversation context.')) return;
+
+    console.log(`[DELETE] Removing message with hash: ${messageHash}`);
+    const originalLength = conversationHistory.length;
+    conversationHistory = conversationHistory.filter(msg => {
+        const msgHash = window.computeMessageHash ? window.computeMessageHash(msg.content) : null;
+        return msgHash !== messageHash;
+    });
+
+    const removedCount = originalLength - conversationHistory.length;
+    if (removedCount > 0) {
+        saveConversationHistory();
+    }
+
+    const messageDiv = document.querySelector(`[data-message-hash="${messageHash}"]`);
+    if (messageDiv) {
+        messageDiv.style.transition = 'opacity 0.3s ease-out';
+        messageDiv.style.opacity = '0';
+        setTimeout(() => messageDiv.remove(), 300);
+    }
+};
+
+function showStopButton() {
+    document.getElementById('sendButton').style.display = 'none';
+    document.getElementById('stopButton').style.display = 'block';
+    isStreaming = true;
+    const promptInput = document.getElementById('promptInput');
+    const attachButton = document.getElementById('attachButton');
+    if (promptInput) { promptInput.disabled = true; promptInput.placeholder = 'Please wait...'; }
+    if (attachButton) attachButton.disabled = true;
+    document.querySelectorAll('.delete-button').forEach(btn => { btn.disabled = true; btn.style.cursor = 'not-allowed'; btn.style.opacity = '0.5'; });
+}
+
+function showSendButton() {
+    document.getElementById('stopButton').style.display = 'none';
+    document.getElementById('sendButton').style.display = 'block';
+    isStreaming = false;
+    const promptInput = document.getElementById('promptInput');
+    const attachButton = document.getElementById('attachButton');
+    if (promptInput) { promptInput.disabled = false; promptInput.placeholder = 'Ask your question...'; }
+    if (attachButton) attachButton.disabled = false;
+    document.querySelectorAll('.delete-button').forEach(btn => { btn.disabled = false; btn.style.cursor = 'pointer'; btn.style.opacity = ''; });
+}
+
+window.stopInference = function() {
+    if (!isStreaming) return;
+    console.log('Stopping inference...');
+
+    if (currentReader) { try { currentReader.cancel(); } catch (e) { console.warn('Failed to cancel reader:', e); } currentReader = null; }
+    if (currentController) { try { currentController.abort(); } catch (e) { console.warn('Failed to abort controller:', e); } currentController = null; }
+
+    if (currentBotMessage) {
+        const assistantContent = currentBotMessage.getAttribute('data-content') || '';
+        if (assistantContent.trim()) {
+            conversationHistory.push({ role: 'assistant', content: assistantContent + '\n\n[Generation stopped by user]', model: currentBotMessage.getAttribute('data-model') || 'unknown' });
+            saveConversationHistory();
+        }
+        const responseTime = Date.now() - (sessionStartTime || Date.now());
+        const model = currentBotMessage.getAttribute('data-model') || 'unknown';
+        window.finalizeBotMessage(currentBotMessage, model, responseTime, null, null);
+        window.enableBulkDownloadButtons(currentBotMessage);
+        currentBotMessage = null;
+    }
+    showSendButton();
+    window.updateConnectionStatus(true, 'Generation stopped by user');
+    window.hideTypingIndicator();
+};
+
 // Main send message function
 window.sendMessage = async function() {
     if (isStreaming) {
