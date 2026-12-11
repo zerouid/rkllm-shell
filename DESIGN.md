@@ -1,10 +1,10 @@
 # Lab Bench Design System
 
-Static AI agent web UI for RKLLM Shell — local/edge LLM inference on Rockchip NPU hardware.
+AI agent workbench SPA — local/edge LLM inference on Rockchip NPU hardware, with Ollama model management and OpenAI-compatible streaming chat.
 
-**Subject:** Lab Bench — a browser chat front end for the RKLLM HTTP server.  
+**Subject:** Lab Bench — a single-page workbench for conversing with AI agents, managing Ollama models, and inspecting tool calls.  
 **Audience:** developers and embedded engineers running models on-device.  
-**Primary job:** converse with AI agents, inspect agent tool calls and reasoning traces, attach files (code, logs, images), and send prompts — all on a single page, without an account or a cloud round-trip to a SaaS provider.
+**Primary job:** chat with streaming agents, pull/delete/list Ollama models, reassemble and inspect OpenAI tool-call chunks in collapsible accordions, and send prompts with attachments — all client-side state persisted in `localStorage`.
 
 This document is the single source of truth for the UI's visual design. Implementers should follow the tokens and component specs here exactly; deviations require updating this file.
 
@@ -12,41 +12,43 @@ This document is the single source of truth for the UI's visual design. Implemen
 
 ## 1. Design plan
 
-### Color — "drafting bench"
+### Color — dark-first "ink & blueprint"
 
-Grounded in the subject: engineering/drafting vernacular (paper, ink, blueprint lines), local/edge AI (grounded, not cloud-pastel). One accent only: petrol teal. Everything else stays quiet.
+Grounded in the subject: dark-room engineering vernacular (deep charcoal paper, warm ink text, blueprint accent lines), local/edge AI (grounded, not cloud-pastel). Dark mode is the primary design; light mode is a derived inversion. One accent only: petrol teal. Everything else stays quiet.
 
-**Light mode**
-
-| Token | Hex | Role |
-|-------|-----|------|
-| `--ink` | `#121418` | Primary text, darkest element |
-| `--paper` | `#F4F5F7` | Page base (cool light slate — not cream) |
-| `--surface` | `#FFFFFF` | Raised panels, message bubbles |
-| `--line` | `#E4E7EB` | Borders, dividers, rules |
-| `--accent` | `#2F6B7A` | Primary actions, send button, active states (petrol teal) |
-| `--accent-soft` | `#DCE8EC` | Tinted accent backgrounds, hover states |
-
-**Dark mode**
+**Dark mode (primary)**
 
 | Token | Hex | Role |
 |-------|-----|------|
-| `--ink` | `#EAE9E3` | Primary text (warm off-white — not sterile #FFF) |
-| `--paper` | `#12100E` | Page base (warm deep charcoal — not near-black `#0B0B0B`/`#111`) |
-| `--surface` | `#1A1712` | Raised panels, message bubbles |
-| `--line` | `#2B2721` | Borders, dividers, rules |
-| `--accent` | `#8FB7BE` | Primary actions (lighter petrol teal for dark ground) |
-| `--accent-soft` | `#243234` | Tinted accent backgrounds, hover states |
+| `--color-paper` | `#12100E` | Page base — warm deep charcoal (not near-black `#0B0B0B`/`#111`) |
+| `--color-surface` | `#1A1712` | Raised panels, message bubbles, modal |
+| `--color-line` | `#2B2721` | Borders, dividers, rules |
+| `--color-ink` | `#EAE9E3` | Primary text — warm off-white (not sterile `#FFF`) |
+| `--color-accent` | `#8FB7BE` | Primary actions, model selector, active states (petrol teal, lighter on dark ground) |
+| `--color-accent-soft` | `#243234` | Tinted accent backgrounds, hover states |
+
+**Light mode (derived)**
+
+| Token | Hex | Role |
+|-------|-----|------|
+| `--color-paper` | `#F4F5F7` | Page base — cool light slate (not cream) |
+| `--color-surface` | `#FFFFFF` | Raised panels, message bubbles, modal |
+| `--color-line` | `#E4E7EB` | Borders, dividers, rules |
+| `--color-ink` | `#121418` | Primary text, darkest element |
+| `--color-accent` | `#2F6B7A` | Primary actions, model selector, active states (petrol teal) |
+| `--color-accent-soft` | `#DCE8EC` | Tinted accent backgrounds, hover states |
 
 **Functional tokens** (used sparingly, both modes)
 
 | Token | Light | Dark | Role |
 |-------|-------|------|------|
-| `--muted` | `#6B7078` | `#A6A196` | Secondary labels, timestamps, captions |
-| `--error` | `#B3402E` | `#D87A62` | Connection offline, errors, delete actions |
-| `--ok` | `#3A7D44` | `#5FA866` | Connection online, success toasts |
+| `--color-muted` | `#6B7078` | `#A6A196` | Secondary labels, timestamps, captions, connection status text |
+| `--color-error` | `#B3402E` | `#D87A62` | Connection offline, errors, delete actions |
+| `--color-ok` | `#3A7D44` | `#5FA866` | Connection online, success states |
+| `--color-progress-bg` | `#E4E7EB` | `#2B2721` | NDJSON pull progress bar track |
+| `--color-progress-fill` | `#2F6B7A` | `#8FB7BE` | NDJSON pull progress bar fill (accent) |
 
-Contrast floor: normal text ≥ 4.5:1 against its background; large text ≥ 3:1; accent buttons pass AA for their chosen text color (white text on `--accent` light; `--ink` text on `--accent` dark).
+Contrast floor: normal text ≥ 4.5:1 against its background; large text ≥ 3:1; accent buttons pass AA for their chosen text color.
 
 ### Type
 
@@ -55,99 +57,101 @@ Two families, clearly differentiated; monospace reserved for machine content (co
 | Role | Family | Classification | Use |
 |------|--------|----------------|-----|
 | Display | Source Serif 4 | Serif | App name, section headers, the one typographic personality moment |
-| Body/UI | IBM Plex Sans | Sans | Messages, buttons, labels, composer |
-| Code | IBM Plex Mono | Monospace | Tool-call blocks, reasoning JSON, file chip previews, inline code |
+| Body/UI | IBM Plex Sans | Sans | Messages, buttons, labels, composer, dropdowns |
+| Code | IBM Plex Mono | Monospace | Tool-call accordion JSON, reasoning, inline code, model details |
 
 Type scale (base 16px, ratio 1.25 / major third):
 
 | Step | Size | Use |
 |------|------|-----|
-| `--text-xs` | 0.75rem (12px) | Captions, file sizes |
-| `--text-sm` | 0.875rem (14px) | Metadata, chip labels |
+| `--text-xs` | 0.75rem (12px) | Captions, file sizes, progress percentages |
+| `--text-sm` | 0.875rem (14px) | Metadata, chip labels, dropdown text |
 | `--text-base` | 1rem (16px) | Message body, composer placeholder |
-| `--text-lg` | 1.25rem (20px) | Message role labels |
+| `--text-lg` | 1.25rem (20px) | Message role labels, header items |
 | `--text-xl` | 1.5625rem (25px) | Section headers |
 | `--text-2xl` | 1.953rem (31px) | App display name |
 | `--text-3xl` | 2.441rem (39px) | Hero/landing headline, if ever added |
 
-Line-height: sans 1.5, serif 1.65 (serif gets slightly more air). Line length capped at ~72 characters for body copy; message bubbles max ~60ch so long agent replies stay scannable. All copy sentence case. No tracked-out ALL-CAPS eyebrows, no middle-dot meta strings, no "WORD — fragment" labels, no trailing `→` on buttons.
+Line-height: sans 1.5, serif 1.65. Line length capped at ~72 characters for body copy; message bubbles max ~60ch. All copy sentence case. No tracked-out ALL-CAPS eyebrows, no middle-dot meta strings, no "WORD — fragment" labels, no trailing `→` on buttons.
 
 ### Layout
 
-Single-column chat shell, vertically stacked. Content is **left-aligned** — never justified. User messages flip to the right; bot/agent/tool messages stay left. Header and composer are sticky; the chat area scrolls between them.
+Three-zone shell: top header (sticky), central scrollable chat viewport, bottom sticky composer. Left-aligned content throughout — never justified. User messages flip to the right; assistant/tool messages stay left.
 
 ASCII wireframe (desktop):
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  Lab Bench           ☰  ?  ⤢                         │  header (sticky top)
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│   ●  You told the agent to refactor the parser...          │  bot message (left)
-│                                                             │
-│         ○  Calling tool: edit_file { path: ... }          │  tool-call block (collapsed ▾)
-│              [═══ reasoning ═══]                           │  reasoning block (collapsed ▾)
-│                                                             │
-│   [chip: parser.rs] [chip: log.txt ▾]                      │  file chips (left, under bot msg)
-│                                                             │
-│         ○  Done. See the diff above.                       │  bot message (left)
-│                                                             │
-│                                          ●  Looks good.    │  user message (right)
-│                                                             │
-│                                                             │  chat area (scrolls)
-│                                                             │
-├─────────────────────────────────────────────────────────────┤
-│  [parser.rs] [log.txt]  [✎ Ask about the diff…↗]  [➤] ⏹   │  sticky composer (bottom)
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Lab Bench  [▾ qwen3.5-9b]  ● connected  ⚙  ?  ⤢                    │  header (sticky top)
+├─────────────────┬───────────────────────────────────────────────────────┤
+│                 │                                                       │
+│  ☰ Sessions     │  ●  You told the agent to refactor...                 │  collapsible sidebar (left)
+│                 │                                                       │
+│  ── recent ──   │         ○  Calling tool: edit_file { path... }       │  tool-call accordion (collapsed ▾)
+│                 │              [═══ reasoning ═══]                      │  reasoning accordion (collapsed ▾)
+│                 │                                                       │
+│                 │        [chip: parser.rs] [chip: log.txt ▾]           │  file chips under message
+│                 │                                                       │
+│                 │         ○  Done. See the diff above.                 │  assistant message (left)
+│                 │                                                       │
+│                 │                                          ●  Looks good│  user message (right)
+│                 │                                                       │
+│                 │                                                       │  chat area (scrolls)
+├─────────────────┴───────────────────────────────────────────────────────┤
+│  [parser.rs] [log.txt]  [✎ Ask about the diff…↗]  [Send] [⏹]           │  sticky composer (bottom)
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-Mobile: same stack, header compresses, composer textarea grows, bubbles widen to ~90% of screen width.
+Mobile: single column, sidebar collapses to icon-only drawer, header compresses, composer textarea grows for touch, bubbles widen to ~90vw.
 
 ### Principles
 
-1. **Edge AI, not SaaS pastel.** Grounded drafting vernacular (slate paper, warm ink, single petrol accent). No warm-cream + terracotta, no near-black + acid-green, no identical rounded cards with soft grey shadows.
-2. **One accent.** Petrol teal is the only saturated color; every other surface is neutral. Buttons, links, and active states share it — nothing else competes.
-3. **Typography carries personality.** Source Serif 4 for the app name and headers; IBM Plex Sans for the interface. Type treatment is active, not neutral delivery.
-4. **Agent verbosity is collapsible.** Tool calls and reasoning traces live in collapsible blocks so the conversation stays readable; the user chooses when to expand.
-5. **Messages differ by role, not by wrapper.** Bot vs. user vs. tool messages are distinguished by alignment and color, not by wrapping every bubble in the same rounded card.
-6. **Accessibility is a constraint, not a feature.** Visible focus states, reduced-motion respected, WCAG contrast, responsive down to mobile, semantic HTML throughout.
+1. **Dark-first workbench.** Dark mode is the primary, considered design; light mode is a faithful inversion, not an afterthought. Warm deep charcoal page base, never near-black.
+2. **One accent.** Petrol teal is the only saturated color — used for the model selector, connection indicator, send button, active states, and progress bar fills. Nothing else competes.
+3. **Typography carries personality.** Source Serif 4 for the app name; IBM Plex Sans for the interface; IBM Plex Mono strictly for machine content. Type treatment is active, not neutral delivery.
+4. **Everything agent-related is collapsible.** Tool calls and reasoning live in accordion cards (OpenAI `tool_calls` reassembled by `index`); sessions live in a collapsible sidebar. The user chooses when to expand.
+5. **Messages differ by role, not wrapper.** Assistant vs. user vs. tool are distinguished by alignment and color, not by wrapping every bubble in the same rounded card.
+6. **Model management is first-class.** The Model Manager modal lists Ollama models with NDJSON pull progress bars — pulling a model is a visible, participatory action, not a silent background task.
+7. **Accessibility is a constraint.** Visible focus rings, reduced-motion respected, WCAG contrast, responsive to mobile, semantic HTML.
 
 ---
 
 ## 2. Review against the brief (generic-default check)
 
-Before building, I reviewed this plan against the output I would generate for *any* generic chat UI, and revised the parts that read as defaults:
-
 | Generic default | My choice for this brief | Reason |
 |-----------------|--------------------------|--------|
-| Warm cream `#F4F1EA` + terracotta `#D97757` + high-contrast serif | Cool light-slate paper `#F4F5F7` + petrol teal `#2F6B7A` + serif display | Keeps the distinctive serif but drops the cream+terracotta combination that reads as the Claude-interaction tell |
-| Near-black `#0B0B0B`/`#111` + acid-green accent | Warm deep charcoal `#12100E` + petrol teal | Distinct from the near-black+acid-green tell; warm charcoal fits the drafting/ink vernacular |
-| SaaS-card kit: identical rounded bubbles, `rgba(0,0,0,.1)` shadows on everything | Role-differentiated bubbles (alignment + color, varying radii), borders over shadows, no uniform shadow | Avoids the "one border-radius on everything" default; borders feel more drafting-table than SaaS |
-| ALL-CAPS tracked-out eyebrow labels, `A · B · C` meta strings, `WORD — fragment` labels | Sentence case everywhere, spaced labels only where structurally useful, em dashes never used as label glue | Removes template chrome that appears regardless of subject |
-| Monospace face for small data labels | Monospace only for code/tool JSON/file content (functional) | Monospace as small-label decoration is a listed tell |
-| `→` appended to buttons/links | Plain button text ("Send", "Stop", "Copy", "Expand") | Removes the trailing-arrow tell |
-| Fade-and-slide-up on every section, hover transitions on every card | One orchestrated moment: page-load fade-in of the header + composer; subtle hover only on interactive buttons/chips | Motion is restrained and answers user action |
+| Light-first palette, dark as afterthought | Dark-first: dark tokens defined as primary, light derived | Matches "dark-first palette" requirement; dark room fits edge/NPU workbench |
+| Warm cream `#F4F1EA` + terracotta `#D97757` | Warm deep charcoal `#12100E` + petrol teal `#8FB7BE` | Avoids the Claude-interaction cream/terracotta tell |
+| Near-black `#0B0B0B`/`#111` + acid-green | Warm deep charcoal + petrol teal | Distinct from near-black/acid-green tell |
+| SaaS-card kit: identical rounded bubbles, soft grey shadows | Role-differentiated bubbles, borders over shadows, no uniform shadow | Avoids one-border-radius-on-everything default |
+| Header is just a title | Header has Ollama model selector dropdown + connection status indicator | Required component; model management is first-class |
+| Tool calls shown inline or hidden | Collapsible accordion cards per OpenAI `tool_calls` index | Required: name, JSON arguments, results |
+| No model management | Model Manager modal with NDJSON pull progress bars | Required component |
+| ALL-CAPS eyebrows, middle-dot metas, trailing `→` | Sentence case, no glue labels, plain button text | Removes template chrome |
 
 ---
 
 ## 3. Design tokens (CSS custom properties)
 
 ```css
+/* Dark mode first — the primary design */
 :root {
-  /* Light mode */
-  --color-ink: #121418;
-  --color-paper: #F4F5F7;
-  --color-surface: #FFFFFF;
-  --color-line: #E4E7EB;
-  --color-accent: #2F6B7A;
-  --color-accent-soft: #DCE8EC;
-  --color-muted: #6B7078;
-  --color-error: #B3402E;
-  --color-ok: #3A7D44;
+  --color-paper: #12100E;
+  --color-surface: #1A1712;
+  --color-line: #2B2721;
+  --color-ink: #EAE9E3;
+  --color-accent: #8FB7BE;
+  --color-accent-hover: #7aa3ad;
+  --color-accent-soft: #243234;
+  --color-muted: #A6A196;
+  --color-error: #D87A62;
+  --color-ok: #5FA866;
+  --color-progress-bg: #2B2721;
+  --color-progress-fill: #8FB7BE;
 
   --font-display: "Source Serif 4", ui-serif, Georgia, serif;
   --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-code: "IBM Plex Mono", ui-monospace, "Menlo", monospace;
+  --font-code: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -160,13 +164,13 @@ Before building, I reviewed this plan against the output I would generate for *a
   --leading-sans: 1.5;
   --leading-serif: 1.65;
 
-  --space-1: 0.25rem;  /* 4px */
-  --space-2: 0.5rem;   /* 8px */
-  --space-3: 0.75rem;  /* 12px */
-  --space-4: 1rem;     /* 16px */
-  --space-5: 1.5rem;   /* 24px */
-  --space-6: 2rem;     /* 32px */
-  --space-8: 3rem;     /* 48px */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-8: 3rem;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -175,145 +179,190 @@ Before building, I reviewed this plan against the output I would generate for *a
   --transition-fast: 120ms ease;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Light mode — derived inversion */
+@media (prefers-color-scheme: light) {
   :root {
-    --color-ink: #EAE9E3;
-    --color-paper: #12100E;
-    --color-surface: #1A1712;
-    --color-line: #2B2721;
-    --color-accent: #8FB7BE;
-    --color-accent-soft: #243234;
-    --color-muted: #A6A196;
-    --color-error: #D87A62;
-    --color-ok: #5FA866;
+    --color-paper: #F4F5F7;
+    --color-surface: #FFFFFF;
+    --color-line: #E4E7EB;
+    --color-ink: #121418;
+    --color-accent: #2F6B7A;
+    --color-accent-hover: #245863;
+    --color-accent-soft: #DCE8EC;
+    --color-muted: #6B7078;
+    --color-error: #B3402E;
+    --color-ok: #3A7D44;
+    --color-progress-bg: #E4E7EB;
+    --color-progress-fill: #2F6B7A;
   }
 }
 
-body.dark, [data-theme="dark"] { /* manual override class if needed */ }
+body.dark, [data-theme="dark"] {
+  /* manual override forces dark tokens regardless of OS preference */
+}
 ```
 
-Apply `color-scheme: light` / `color-scheme: dark` on `<html>` so form controls and scrollbars follow the mode.
+Apply `color-scheme: light dark` on `<html>` so form controls and scrollbars follow the mode.
 
 ---
 
 ## 4. Component specs
 
-### 4.1 Message bubbles
+### 4.1 Collapsible session sidebar
 
-Every message is a `li.message` inside the scrollable chat area. Roles: `bot` (agent), `user`, `tool`, `system`.
+Left rail, collapsible to an icon-only narrow strip. Persists collapsed state in `localStorage`.
+
+**Open state**
+- Width: fixed (e.g. `256px`), `border-right: 1px solid var(--color-line)`, background `var(--color-surface)`.
+- Top: app wordmark (Source Serif 4, display role, `--text-2xl`) + collapse toggle.
+- Sessions list: "New session" button (accent-filled when open), then "Recent" section with session entries.
+- Each session entry: left-aligned text, `--text-sm`, active session tinted with `--color-accent` background + `--color-ink` text; inactive entries hover to `--color-accent-soft`. Active session gets a small accent dot.
+- Delete action per session: small error-styled button, visible on hover.
+- Bottom: Settings gear button.
+
+**Collapsed state**
+- Width shrinks to ~`64px`; wordmark and session titles hidden; only icons shown. Tooltips on hover for clarity.
+
+**Alignment**: all sidebar text left-aligned; list items full-width.
+
+### 4.2 Top header
+
+Sticky full-width bar at the top of the shell, `border-bottom: 1px solid var(--color-line)`, background `var(--color-surface)`.
+
+Left to right:
+1. App wordmark (Source Serif 4, `--text-xl`, `--color-ink`).
+2. **Ollama model selector dropdown**: labeled "Model", shows current model ID (e.g. `qwen3.5-9b`), opens a list of available models from `GET /api/tags`. Styled as a button with `--text-sm` text, `--color-line` border, `--color-surface` background; chevron down on right. Selected model gets accent text color.
+3. **Connection status indicator**: filled dot (`8px`, `border-radius: 50%`) + text label. `--color-ok` dot + "connected" when online; `--color-error` dot + "offline" when offline. Text `--text-xs`, `--color-muted`.
+4. Spacer (flex: 1).
+5. Settings gear icon button, help icon button, fullscreen toggle.
+
+No ALL-CAPS labels; dropdown uses sentence case.
+
+### 4.3 Message bubbles with collapsible OpenAI tool-call accordions
+
+Every message is a `li.message` inside the scrollable chat viewport. Roles: `assistant`, `user`, `tool`, `system`.
 
 **Shared rules**
 - `max-width: 60ch`; `padding: var(--space-3) var(--space-4)`; `border-radius: var(--radius-md)`; `border: 1px solid var(--color-line)`; `line-height: var(--leading-sans)`.
 - Content left-aligned inside the bubble; no justified text.
-- No uniform soft shadow. Elevation comes from border + surface color contrast only.
-- Varying radius by role is allowed (bot slightly rounder, user slightly squarer) but never identical across all roles.
+- No uniform soft shadow; elevation from border + surface contrast only.
 
-**Bot / agent (left)**
+**Assistant (left)**
 - `background: var(--color-surface)`; `color: var(--color-ink)`; `margin-right: auto` (pinned left).
-- Border-color: `var(--color-line)`.
 
 **User (right)**
-- `background: var(--color-accent)`; `color: #FFFFFF` (light mode) / `var(--color-ink)` (dark mode — passes contrast).
-- `margin-left: auto` (pinned right).
-- Border-radius: `var(--radius-md)` with `border-bottom-right-radius: 2px` (the "tail" points to the conversation edge — a structural device indicating authorship, not decoration).
+- `background: var(--color-accent)`; text color per mode; `margin-left: auto` (pinned right).
+- `border-bottom-right-radius: 2px` — the "tail" indicates authorship, structural not decorative.
 
 **Tool / system (left, smaller)**
-- `background: var(--color-accent-soft)`; `color: var(--color-ink)`; `font-size: var(--text-sm)`; `border-style: dashed` — the dashed line structurally signals "machine-generated, not a conversation turn."
+- `background: var(--color-accent-soft)`; `color: var(--color-ink)`; `font-size: var(--text-sm)`; `border-style: dashed` — dashed structurally signals machine-generated.
 
 **Role label**
-- Small `--text-xs` `--color-muted` label above the bubble ("Assistant", "You", "tool: edit_file"), sentence case, no colon, no ALL CAPS. Positioned outside the bubble so it doesn't cramp the text.
+- `--text-xs`, `--color-muted`, sentence case, above the bubble ("Assistant", "You", "tool: edit_file"), no colon, no ALL CAPS.
 
-**Metadata** (timestamps, model name, complexity)
-- `--text-sm`, `--color-muted`, placed beneath the bubble, left-aligned for bot messages, right-aligned for user messages. Never joined with middle dots.
+**Metadata** (timestamp)
+- `--text-sm`, `--color-muted`, beneath the bubble.
 
-### 4.2 Collapsible tool-call / reasoning blocks
-
-Agent reasoning traces and tool calls are often long; they must be collapsible by default.
+**Collapsible tool-call accordions** (within assistant messages)
+OpenAI `tool_calls` are reassembled by `index` across streamed chunks; each index renders once as an accordion card.
 
 **Markup pattern**
 ```html
-<details class="block block--reasoning">
-  <summary>Reasoning</summary>
-  <pre><code>…</code></pre>
-</details>
-<details class="block block--tool">
+<details class="accordion accordion--tool">
   <summary>Tool: edit_file — parser.rs</summary>
-  <pre><code>…diff…</code></pre>
+  <div class="accordion-body">
+    <pre><code>…JSON arguments…</code></pre>
+  </div>
+</details>
+<details class="accordion accordion--reasoning">
+  <summary>Reasoning</summary>
+  <div class="accordion-body">
+    <pre><code>…trace…</code></pre>
+  </div>
 </details>
 ```
 
 **Styling rules**
-- `.block { border: 1px solid var(--color-line); background: var(--color-surface); border-radius: var(--radius-md); margin: var(--space-3) 0; overflow: hidden; }`
-- `summary { padding: var(--space-3) var(--space-4); font: var(--text-sm) var(--font-body); cursor: pointer; list-style: none; }` — remove the default disclosure triangle; replace with a right-pointing `▸`/`▾` CSS-generated chevron that rotates on open (motion answers the user's action).
-- Chevron color: `var(--color-muted)`; rotates 90° when `details[open]`.
-- `summary::-webkit-details-marker { display: none; }` for cross-browser consistency.
-- Content inside (`pre code`) uses `--font-code`, `--text-sm`, `line-height: 1.55`, `overflow-x: auto`, `max-height: 40vh`, with a subtle inner border-top separating summary from content.
-- Expanded blocks keep the same border; no new shadow appears.
-- "Show reasoning" / "Hide reasoning" labels are not used — the chevron is the affordance; summary text names the block ("Reasoning", "Tool: ...").
-
-### 4.3 File upload chips
-
-Two contexts: the composer's attached-files area (pre-send) and in-message file chips (post-send, e.g. agent returns a file or user attaches an image).
-
-**Composer attached-files area**
-- Row of chips above the textarea, `display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3);`.
-- Each chip: `border: 1px solid var(--color-line); background: var(--color-surface); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm);`
-
-**Chip anatomy**
-- Leading icon (emoji or small SVG, flex-shrink: 0): `📄` text, `🖼️` image, `🔊` audio.
-- Name: `--font-body`, `--color-ink`, `text-overflow: ellipsis`, `white-space: nowrap`, `overflow: hidden`, `max-width: 26ch` so long paths don't break layout.
-- Size: `--text-xs`, `--color-muted`, e.g. "24 KB".
-- Remove button: `24×24px`, `border-radius: 50%`, `background: var(--color-line)`, `color: var(--color-muted)`, `border: none`; hover → `background: var(--color-error); color: #FFFFFF`. Icon `×` (not a trash can — structural, reads as remove).
-
-**Image chips**
-- Include a `48×48px` thumbnail (`object-fit: cover`, `border-radius: var(--radius-sm)`, `border: 1px solid var(--color-line)`) instead of the generic icon.
-- Hover reveals a lightweight overlay (no new animation beyond opacity).
-
-**In-message file chips**
-- Placed beneath the associated message bubble, left-aligned for bot messages, right-aligned for user messages, `margin-top: var(--space-2)`.
-- Same chip styling; tapping an image chip opens it inline (or in the existing lightbox) — no page navigation.
+- `.accordion { border: 1px solid var(--color-line); background: var(--color-surface); border-radius: var(--radius-md); overflow: hidden; margin: var(--space-3) 0; }`
+- `summary { padding: var(--space-3) var(--space-4); cursor: pointer; list-style: none; font: var(--text-sm) var(--font-body); display: flex; align-items: center; justify-content: space-between; }` — default disclosure triangle removed; replaced with CSS-generated `▸`/`▾` chevron that rotates 90° on `details[open]`.
+- Chevron: `--color-muted`, `transition-transform`.
+- `.accordion-body { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-line); }`
+- Inner code: `--font-code`, `--text-xs`, `line-height: 1.55`, `overflow-x: auto`, `max-height: 40vh`.
+- No "Show/Hide" labels — the chevron is the affordance; summary text names the block.
 
 ### 4.4 Sticky prompt composer
 
-Fixed to the bottom of the viewport, always reachable while scrolling long agent replies.
+Fixed/sticky to the bottom of the viewport, always reachable while scrolling long replies.
 
 **Structure**
 ```
-[file chips row]     ← attached files (hidden when empty)
+[file chips row]      ← attached files, hidden when empty
 [textarea↗] [attach] [send] [stop]
 ```
 
 **Styling rules**
-- `position: sticky; bottom: 0;` on the composer wrapper; `background: var(--color-surface)`; `border-top: 1px solid var(--color-line)`; `padding: var(--space-3) var(--space-4)`; `z-index` above chat area but below toasts.
-- On mobile, use `position: fixed` with `bottom: env(safe-area-inset-bottom)` to respect the home indicator; sticky can be unreliable on mobile browsers.
-- Textarea: `flex: 1`; `min-height: 2.5rem`; `max-height: 12rem`; `resize: vertical`; `font: var(--text-base) var(--font-body)`; `color: var(--color-ink)`; `background: var(--color-paper)` (light) / `var(--color-surface)` (dark); `border: 1px solid var(--color-line)`; `border-radius: var(--radius-md)`; `padding: var(--space-2) var(--space-3)`.
-  - Focus: `border-color: var(--color-accent)`; outline: none; `box-shadow: 0 0 0 3px var(--color-accent-soft)` — visible focus indicator that works in both modes.
+- `position: sticky; bottom: 0`; background `var(--color-surface)`; `border-top: 1px solid var(--color-line)`; padding `var(--space-3) var(--space-4)`; z-index above chat, below toasts.
+- Mobile: `position: fixed` with `bottom: env(safe-area-inset-bottom)`.
+- Textarea: `flex: 1`; `min-height: 2.5rem`; `max-height: 12rem`; `resize: vertical`; `font: var(--text-base) var(--font-body)`; `color: var(--color-ink)`; background `var(--color-paper)` / `var(--color-surface)`; `border: 1px solid var(--color-line)`; `border-radius: var(--radius-md)`; padding `var(--space-2) var(--space-3)`.
+  - Focus: `border-color: var(--color-accent)`; `box-shadow: 0 0 0 3px var(--color-accent-soft)`; no outline.
   - Placeholder: `--color-muted`, sentence case ("Ask about the diff…").
-- Attach button: `36×36px`, `border-radius: var(--radius-sm)`, `background: transparent`, `color: var(--color-muted)`, `border: 1px solid var(--color-line)`; hover → `border-color: var(--color-accent)`. Label via `aria-label="Attach files"`.
-- Send button: `background: var(--color-accent)`; text color per mode (white light / ink dark); `border: none`; `border-radius: var(--radius-md)`; `padding: 0 var(--space-4)`; `font-weight: 600`. Disabled state: `opacity: 0.5`, `cursor: not-allowed`, no hover lift. No `→` in the label — text is "Send".
-- Stop button: shown only while generating; `background: var(--color-error)`; text `#FFFFFF`; same shape as send. Label "Stop".
-- Enter sends; Shift+Enter new line (communicated nowhere — it's standard, no label needed).
+- Attach button: `36×36px`, `--radius-sm`, transparent background, `--color-muted` text, `--color-line` border; hover → border `--color-accent`. `aria-label="Attach files"`.
+- Send button: `--color-accent` background; text per mode; `border: none`; `--radius-md`; padding `0 var(--space-4)`; `font-weight: 600`; disabled: `opacity: 0.5`, `cursor: not-allowed`. Label "Send" — no `→`.
+- Stop button: shown only while generating; `--color-error` background; text `#FFFFFF`; same shape as send. Label "Stop".
+- Enter sends; Shift+Enter newline (standard, no label).
+
+**File chips** (in composer)
+- Row above textarea: `flex-wrap`, `gap: var(--space-2)`.
+- Chip: `border: 1px solid var(--color-line)`; `background: var(--color-surface)`; `--radius-sm`; padding `var(--space-2) var(--space-3)`; inline-flex, gap `var(--space-2)`.
+- Leading icon (`📄`/`🖼️`/`🔊`), name (ellipsized, `--text-sm`), size (`--text-xs`, `--color-muted`), remove button (`24×24px`, round, error-colored on hover, `×` icon).
 
 **Empty state**
-- Composer is never "empty mood" — when no files are attached and no conversation exists, the chat area shows a single centered invitation sentence (`--text-lg`, `--color-muted`, max 60ch): "Start a conversation. Attach a file, or type a prompt." No illustration, no illustration-as-decoration.
+- Centered invitation: `--text-lg`, `--color-muted`, max 60ch: "Start a conversation. Pull a model, attach a file, or type a prompt." No illustration.
+
+### 4.5 Model Manager modal
+
+Opened from the header (gear → Models tab, or dedicated affordance). Lists Ollama models with NDJSON pull progress.
+
+**Overlay**
+- Fixed inset-0, `bg-black/40`, `backdrop-blur-sm`, z-index above composer.
+
+**Panel**
+- `background: var(--color-surface)`; `border: 1px solid var(--color-line)`; `--radius-lg`; padding `var(--space-5)`; max-width `560px`; max-height `85vh`; scrollable.
+- Title: Source Serif 4, `--text-xl`, `--color-ink`.
+- Tabbed: "Connection" / "Models" (accent-filled active tab).
+
+**Models tab**
+- List of models: each row `flex items-center justify-between`, `--radius-sm`, border, padding `var(--space-3)`, hover `--color-accent-soft`.
+- Model name: `--text-sm`, `--color-ink`, truncate. Details (`parameter_size`, `quantization_level`): `--text-xs`, `--color-muted`.
+- Actions per row: 👁 (show details), ⬇ (pull), 🗑 (delete, error-colored).
+- Pull row: status text + progress bar (`--radius-full` track `--color-progress-bg`, fill `--color-progress-fill`, height `1.5px`), percentage `--text-xs`.
+- "Pull model" input: `--text-sm`, `--color-line` border, `--radius-sm`; "Pull" button accent-filled.
+
+**Connection tab**
+- Base URL input (type url), Bearer Token input (type password), Model ID input.
+- Hint text `--text-xs`, `--color-muted`, sentence case.
+
+**Actions**
+- Cancel (outline) + Save (accent-filled). Save disabled when Base URL empty on Connection tab.
 
 ---
 
 ## 5. Interaction & motion rules
 
-- **Page load:** one fade-in (opacity 0→1, 300ms) of header + composer together. No section-by-section reveal, no stagger.
-- **Hover:** interactive buttons and chips get a single property change (border color or background); no transforms, no scales, no shadows appearing on hover.
-- **Expanded collapsible blocks:** chevron rotates; content fades in (opacity only, no slide).
-- **Reduced motion:** `@media (prefers-reduced-motion: reduce)` disables all animations and transitions except instant focus states; `details` still open/close without animation.
-- **Focus:** visible focus ring on every interactive element (`--color-accent` ring, 3px, offset 2px) — works for keyboard and pointer users alike.
-- **Responsive:** single column at all sizes; on screens < 640px, header padding shrinks, bubbles widen to ~90vw, composer textarea min-height grows for touch.
+- **Page load:** one fade-in (opacity 0→1, 300ms) of header + composer together. No staggered reveals.
+- **Hover:** single property change (border or background) on interactive buttons/chips; no transforms, no scales, no new shadows.
+- **Accordion open:** chevron rotates; body fades in (opacity only, no slide).
+- **NDJSON pull progress:** bar fills incrementally as streamed chunks arrive; no looping spinner.
+- **Reduced motion:** `@media (prefers-reduced-motion: reduce)` disables animations/transitions except instant focus states; accordions still open/close.
+- **Focus:** visible `--color-accent` focus ring (3px, 2px offset) on every interactive element.
+- **Responsive:** single column at all sizes; < 640px → header compresses, sidebar icon-only drawer, bubbles ~90vw, composer min-height grows for touch.
 
 ---
 
-## 6. What is intentionally out of scope
+## 6. Intentionally out of scope
 
-- No illustrations, no gradient washes as decoration, no "hero with big number + small label + stats."
-- No numbered markers (01/02/03) — the chat is not a sequence.
-- No dark-mode tinted near-black (`#0B0B0B`, `#111`); dark mode is warm charcoal `#12100E`.
-- No monospace used as a decorative small-data face.
+- No illustrations, no gradient washes as decoration, no "big number + small label + stats" hero.
+- No numbered markers (01/02/03) — chat and model list are not sequences.
+- No near-black `#0B0B0B`/`#111`; dark page is warm charcoal `#12100E`.
+- No monospace as decorative small-data face.
 - No ALL-CAPS labels, no middle-dot meta strings, no trailing arrows on buttons.
