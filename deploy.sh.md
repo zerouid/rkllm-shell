@@ -9,6 +9,7 @@ systemd service on Linux systems.
 
 - Root (sudo) access
 - Rust toolchain (`cargo`)
+- Node.js and npm (for building the lab-bench-ui static SPA)
 - systemd
 - RK3588 NPU hardware with RKLLM runtime libraries
 
@@ -49,6 +50,24 @@ sudo ./deploy.sh --build-mode debug
 | `/etc/rkllm-shell/config.toml` | Service configuration |
 | `/var/lib/rkllm-shell/models/` | Model files directory |
 | `/var/log/rkllm-shell/` | Log directory |
+
+## Static Web UI
+
+The static web UI is a Vite + React + TypeScript SPA located in
+`lab-bench-ui/`. `deploy.sh` builds it automatically with `npm ci` and
+`npm run build`, then installs the output from `lab-bench-ui/dist/` to
+`STATIC_DIR` (default `/usr/share/rkllm-shell/hollama`).
+
+To build it manually:
+
+```bash
+cd lab-bench-ui
+npm ci
+npm run build
+```
+
+The built SPA is served by the rkllm-shell HTTP server at the configured
+port (default `3000`).
 
 ## Service Management
 

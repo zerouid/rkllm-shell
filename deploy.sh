@@ -222,11 +222,29 @@ echo "Installed binary to: ${BINARY_DEST}"
 echo ""
 
 # ---------------------------------------------------------------------------
+# Build static web UI (lab-bench-ui SPA)
+# ---------------------------------------------------------------------------
+echo "[5b/7] Building static web UI (lab-bench-ui)..."
+
+STATIC_UI_DIR="${PROJECT_DIR}/lab-bench-ui"
+STATIC_SRC="${STATIC_UI_DIR}/dist"
+
+if [ -d "${STATIC_UI_DIR}" ]; then
+    if command -v npm >/dev/null 2>&1; then
+        (cd "${STATIC_UI_DIR}" && npm ci --silent && npm run build)
+        echo "Built lab-bench-ui SPA."
+    else
+        echo "WARNING: npm not found. Skipping SPA build; ensure ${STATIC_SRC} exists."
+    fi
+else
+    echo "WARNING: lab-bench-ui directory not found at ${STATIC_UI_DIR}"
+fi
+
+# ---------------------------------------------------------------------------
 # Install static web UI files next to the binary
 # ---------------------------------------------------------------------------
 echo "[6/7] Installing static web UI files..."
 
-STATIC_SRC="${PROJECT_DIR}/frontend"
 STATIC_DEST="${STATIC_DIR}"
 
 if [ -d "${STATIC_SRC}" ]; then
