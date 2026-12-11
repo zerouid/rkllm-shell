@@ -31,7 +31,7 @@ export function PromptComposer({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length) onAttach(files);
-    e.target.value = ''; // reset so same file can be re-selected
+    e.target.value = '';
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -60,7 +60,6 @@ export function PromptComposer({
 
   return (
     <div className="composer">
-      {/* Attached files row */}
       {attachedFiles.length > 0 && (
         <div className="flex flex-wrap gap-2 p-3 border-b border-line bg-surface/50">
           {attachedFiles.map((f) => (

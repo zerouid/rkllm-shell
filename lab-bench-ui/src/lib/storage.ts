@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS: Settings = {
   apiBaseUrl: 'http://localhost:3000',
   bearerToken: '',
   modelId: '',
+  systemPrompt: 'You are a helpful assistant.',
 };
 
 export function loadConversations(): Conversation[] {

@@ -28,7 +28,7 @@ export function Sidebar({
     >
       <div className="flex items-center gap-2 p-3 border-b border-line bg-surface">
         {!collapsed && (
-          <span className="font-serif text-xl font-semibold text-ink tracking-tight">
+          <span className="font-display text-xl font-semibold text-ink tracking-tight">
             Lab Bench
           </span>
         )}
@@ -62,11 +62,11 @@ export function Sidebar({
         <div className="mt-3">
           {!collapsed && (
             <h3 className="text-xs text-muted font-semibold mb-2 uppercase tracking-wider ml-2">
-              Recent
+              Sessions
             </h3>
           )}
           {conversations.length === 0 && !collapsed && (
-            <p className="text-xs text-muted ml-2">No conversations yet.</p>
+            <p className="text-xs text-muted ml-2">No sessions yet.</p>
           )}
           {conversations.map((c) => {
             const active = c.id === activeId;

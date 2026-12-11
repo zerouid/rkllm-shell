@@ -1,9 +1,15 @@
-import type { Message } from '../types';
+import { useEffect, useRef } from 'react';
 import type { JSX } from 'react';
+import type { Message } from '../types';
 import { CollapsibleBlock } from './CollapsibleBlock';
 import { FileChip } from './FileChip';
 
-function renderContent(content: string): JSX.Element[] {
+import { marked } from 'marked';
+import hljs from 'highlight.js/lib/common';
+
+function renderMarkdown(content: string): JSX.Element {
+  // Split content into code blocks and plain text so we can render
+  // fenced code blocks separately with syntax highlighting.
   const parts = content.split(/```(\w+)?\n([\s\S]*?)```/g);
   const elements: JSX.Element[] = [];
 
@@ -11,28 +17,36 @@ function renderContent(content: string): JSX.Element[] {
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (i % 4 === 0) {
-      // plain text between fences
+      // Plain text between fences — render as markdown
       if (part.trim()) {
+        const html = marked.parse(part);
         elements.push(
-          <p key={`p-${index++}`} className="mb-2 last:mb-0 whitespace-pre-wrap text-ink">
-            {part}
-          </p>
+          <div
+            key={`md-${index++}`}
+            className="mb-2 last:mb-0 whitespace-pre-wrap text-ink"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
         );
       }
     } else if (i % 4 === 2) {
-      // code block body
+      // Code block body
+      const lang = parts[i - 1] ?? 'plaintext';
       elements.push(
         <pre
           key={`code-${index++}`}
           className="mb-2 last:mb-0 rounded-sm border border-line bg-paper p-3 font-mono text-sm leading-relaxed overflow-x-auto"
         >
-          <code>{part}</code>
+          <code className={`language-${lang}`}>{part}</code>
         </pre>
       );
     }
   }
 
-  return elements.length > 0 ? elements : [<p key="empty" className="whitespace-pre-wrap">{content}</p>];
+  if (elements.length === 0) {
+    return <p className="whitespace-pre-wrap text-ink">{content}</p>;
+  }
+
+  return <div className="space-y-2">{elements}</div>;
 }
 
 export function MessageBubble({ message }: { message: Message }) {
@@ -44,6 +58,24 @@ export function MessageBubble({ message }: { message: Message }) {
   };
 
   const isUser = message.role === 'user';
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Syntax-highlight code blocks after render
+  useEffect(() => {
+    if (contentRef.current) {
+      contentRef.current.querySelectorAll('pre code').forEach((block) => {
+        hljs.highlightElement(block as HTMLElement);
+      });
+    }
+  });
+
+  const renderContent = () => {
+    return (
+      <div ref={contentRef} className="space-y-2">
+        {renderMarkdown(message.content)}
+      </div>
+    );
+  };
 
   return (
     <li className="mb-4">
@@ -51,7 +83,7 @@ export function MessageBubble({ message }: { message: Message }) {
       <div
         className={`message ${isUser ? 'user' : message.role === 'tool' ? 'tool' : 'bot'}`}
       >
-        {renderContent(message.content)}
+        {renderContent()}
       </div>
 
       {message.toolCalls && message.toolCalls.length > 0 && (

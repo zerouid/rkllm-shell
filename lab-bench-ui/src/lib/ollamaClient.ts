@@ -60,7 +60,7 @@ export interface OllamaDeleteRequest {
   name: string;
 }
 
-interface OllamaClientOptions {
+export interface OllamaClientOptions {
   baseUrl: string;
   token: string;
 }

@@ -4,6 +4,8 @@ import type {
   FileAttachment,
   Message,
   Settings,
+  ToolCall,
+  ChatMessage,
 } from './types';
 import {
   loadActiveConversationId,
@@ -16,34 +18,36 @@ import {
   saveSettings,
   saveSidebarCollapsed,
 } from './lib/storage';
-import { streamChat, streamToolCallDeltaToToolCall, type StreamToolCallDelta } from './lib/chatStream';
+import { streamChat, type ToolCallDelta } from './lib/openaiClient';
+import {
+  listModels,
+  type OllamaClientOptions,
+  type OllamaModel,
+} from './lib/ollamaClient';
 import { applyTheme } from './lib/theme';
 import { ChatViewport } from './components/ChatViewport';
+import { Header } from './components/Header';
+import { ModelManagerModal } from './components/ModelManagerModal';
 import { PromptComposer } from './components/PromptComposer';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 
 export default function App() {
+  // Persisted state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
   const [activeId, setActiveId] = useState<string | null>(loadActiveConversationId);
+
+  // UI state
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [modelManagerOpen, setModelManagerOpen] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [attachedFiles, setAttachedFiles] = useState<FileAttachment[]>([]);
+  const [models, setModels] = useState<OllamaModel[]>([]);
+  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'offline' | 'connecting'>('connecting');
 
-  // Streaming state
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const streamingIdRef = useRef<string | null>(null);
-  const toolCallsByIndexRef = useRef<Map<number, StreamToolCallDelta>>(
-    new Map()
-  );
-
-  // Refs so callbacks always read the latest values without recreating the callback.
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeId),
-    [conversations, activeId]
-  );
-  const messages = activeConversation?.messages ?? [];
-
+  // Refs for latest values in callbacks
   const settingsRef = useRef(settings);
   const conversationsRef = useRef(conversations);
   const activeIdRef = useRef(activeId);
@@ -51,30 +55,36 @@ export default function App() {
   useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
 
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [attachedFiles, setAttachedFiles] = useState<FileAttachment[]>([]);
+  // Streaming
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const streamingIdRef = useRef<string | null>(null);
+  const toolCallsByIndexRef = useRef<Map<number, ToolCallDelta>>(new Map());
 
-  // Apply theme from localStorage / prefers-color-scheme
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeId),
+    [conversations, activeId]
+  );
+  const messages = activeConversation?.messages ?? [];
+
+  const now = () => Date.now();
+
+  // Effects
   useEffect(() => {
     applyTheme(loadTheme());
   }, []);
 
-  // Persist conversations whenever they change
   useEffect(() => {
     saveConversations(conversations);
   }, [conversations]);
 
-  // Persist active conversation
   useEffect(() => {
     saveActiveConversationId(activeId);
   }, [activeId]);
 
-  // Persist settings
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
 
-  // Clean up an in-flight stream on unmount
   useEffect(() => {
     return () => {
       if (abortControllerRef.current) {
@@ -83,14 +93,40 @@ export default function App() {
     };
   }, []);
 
+  // Fetch available models for header dropdown
+  const refreshModels = useCallback(async () => {
+    if (!settings.apiBaseUrl.trim()) {
+      setModels([]);
+      return;
+    }
+    try {
+      const clientOptions: OllamaClientOptions = {
+        baseUrl: settings.apiBaseUrl,
+        token: settings.bearerToken,
+      };
+      const list = await listModels(clientOptions);
+      setModels(list);
+      setConnectionStatus('connected');
+    } catch {
+      setModels([]);
+      setConnectionStatus('offline');
+    }
+  }, [settings.apiBaseUrl, settings.bearerToken]);
+
+  useEffect(() => {
+    refreshModels();
+    const interval = setInterval(refreshModels, 30000);
+    return () => clearInterval(interval);
+  }, [refreshModels]);
+
+  // Conversation actions
   const handleNewConversation = useCallback(() => {
     const id = crypto.randomUUID();
-    const now = Date.now();
     const conv: Conversation = {
       id,
       title: 'New conversation',
       messages: [],
-      updatedAt: now,
+      updatedAt: now(),
     };
     setConversations((prev) => [conv, ...prev]);
     setActiveId(id);
@@ -109,11 +145,11 @@ export default function App() {
     }
   }, [activeId, conversations]);
 
+  // File actions
   const handleAttach = useCallback(
     (files: File[]) => {
-      const now = Date.now();
       const attachments: FileAttachment[] = files.map((f) => ({
-        id: `${f.name}-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        id: `${f.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         name: f.name,
         type: f.type.startsWith('image')
           ? 'image'
@@ -138,8 +174,7 @@ export default function App() {
     });
   }, []);
 
-  const now = () => Date.now();
-
+  // Send message — starts OpenAI stream
   const handleSend = useCallback(
     (text: string, files: FileAttachment[]) => {
       if (!text.trim() && files.length === 0) return;
@@ -153,7 +188,7 @@ export default function App() {
         files: files.length ? files : undefined,
       };
 
-      // Abort any in-flight stream before starting a new one
+      // Abort any in-flight stream
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;
@@ -161,8 +196,9 @@ export default function App() {
       setIsGenerating(true);
       setAttachedFiles([]);
       streamingIdRef.current = null;
+      toolCallsByIndexRef.current.clear();
 
-      // Create / switch to the target conversation
+      // Create / switch to target conversation
       if (!activeIdRef.current) {
         const conv: Conversation = {
           id: targetId,
@@ -186,7 +222,34 @@ export default function App() {
         );
       }
 
-      // Append an empty assistant message to stream into
+      // Build OpenAI messages with system prompt
+      const s = settingsRef.current;
+      const openaiMessages: ChatMessage[] = [];
+      if (s.systemPrompt.trim()) {
+        openaiMessages.push({ role: 'system', content: s.systemPrompt });
+      }
+      const recentConversations = conversationsRef.current.find(
+        (c) => c.id === targetId
+      );
+      openaiMessages.push(
+        ...(recentConversations?.messages ?? []).map(
+          (m: Message) => ({
+            role: m.role as ChatMessage['role'],
+            content: m.content,
+            tool_calls: m.toolCalls?.map(
+              (tc: ToolCall) => ({
+                index: tc.id ? parseInt(tc.id.replace('call_', ''), 10) || 0 : 0,
+                id: tc.id,
+                type: 'function' as const,
+                function: { name: tc.name, arguments: tc.arguments },
+              })
+            ),
+          })
+        ),
+        { role: 'user', content: text }
+      );
+
+      // Append empty assistant message to stream into
       const assistantId = crypto.randomUUID();
       const emptyAssistant: Message = {
         id: assistantId,
@@ -208,21 +271,15 @@ export default function App() {
       );
       streamingIdRef.current = assistantId;
 
-      // Start the SSE stream
+      // Start SSE stream
       const ctrl = new AbortController();
       abortControllerRef.current = ctrl;
 
-      const s = settingsRef.current;
       streamChat({
         baseUrl: s.apiBaseUrl,
         token: s.bearerToken,
         model: s.modelId,
-        messages: [
-          ...(conversationsRef.current.find((c) => c.id === activeIdRef.current)
-            ?.messages ?? []),
-          userMessage,
-          emptyAssistant,
-        ],
+        messages: openaiMessages,
         callbacks: {
           onDelta: (delta) => {
             setConversations((prev) =>
@@ -253,11 +310,13 @@ export default function App() {
                 const last = c.messages[lastIdx];
                 if (last.id !== assistantId || last.role !== 'assistant')
                   return c;
-                // Rebuild toolCalls from the accumulated buffer so each index
-                // is rendered once, with its latest merged arguments.
                 const toolCalls = Array.from(
                   toolCallsByIndexRef.current.values()
-                ).map(streamToolCallDeltaToToolCall);
+                ).map((tc) => ({
+                  id: tc.id,
+                  name: tc.name,
+                  arguments: tc.arguments,
+                }));
                 const updated: Message = {
                   ...last,
                   toolCalls,
@@ -281,7 +340,6 @@ export default function App() {
             setIsGenerating(false);
             abortControllerRef.current = null;
             streamingIdRef.current = null;
-            // Surface the error as an assistant message so it's visible in the UI.
             const errorMessage: Message = {
               id: crypto.randomUUID(),
               role: 'assistant',
@@ -299,7 +357,6 @@ export default function App() {
         },
         signal: ctrl.signal,
       }).catch(() => {
-        // streamChat already routes errors to onError; this is a safety net.
         setIsGenerating(false);
         abortControllerRef.current = null;
         streamingIdRef.current = null;
@@ -315,11 +372,14 @@ export default function App() {
     }
     setIsGenerating(false);
     streamingIdRef.current = null;
+    toolCallsByIndexRef.current.clear();
   }, []);
 
   const handleSaveSettings = useCallback((next: Settings) => {
     setSettings(next);
   }, []);
+
+  const isFullscreen = document.body.classList.contains('fullscreen-mode');
 
   return (
     <div className="app">
@@ -340,16 +400,33 @@ export default function App() {
 
       <div className="main">
         <div className="flex flex-col h-full">
-          <ChatViewport messages={messages} />
-
-          <PromptComposer
-            onSend={handleSend}
-            onStop={handleStop}
-            onAttach={handleAttach}
-            isGenerating={isGenerating}
-            attachedFiles={attachedFiles}
-            onRemoveFile={handleRemoveFile}
+          <Header
+            models={models}
+            selectedModel={settings.modelId || null}
+            connectionStatus={connectionStatus}
+            onModelChange={(modelId) => {
+              setSettings((prev: Settings) => ({ ...prev, modelId }));
+            }}
+            onSettings={() => setSettingsOpen(true)}
+            onRefreshModels={refreshModels}
+            onFullscreenToggle={() => {
+              document.body.classList.toggle('fullscreen-mode');
+            }}
+            isFullscreen={isFullscreen}
           />
+
+          <div className="flex-1 min-w-0 overflow-hidden">
+            <ChatViewport messages={messages} />
+
+            <PromptComposer
+              onSend={handleSend}
+              onStop={handleStop}
+              onAttach={handleAttach}
+              isGenerating={isGenerating}
+              attachedFiles={attachedFiles}
+              onRemoveFile={handleRemoveFile}
+            />
+          </div>
         </div>
       </div>
 
@@ -358,6 +435,19 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
+      />
+
+      <ModelManagerModal
+        open={modelManagerOpen}
+        onClose={() => setModelManagerOpen(false)}
+        clientOptions={{
+          baseUrl: settings.apiBaseUrl,
+          token: settings.bearerToken,
+        }}
+        onModelSelected={(modelName) => {
+          setSettings((prev: Settings) => ({ ...prev, modelId: modelName }));
+          setModelManagerOpen(false);
+        }}
       />
     </div>
   );
