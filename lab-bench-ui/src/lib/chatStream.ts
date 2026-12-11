@@ -4,21 +4,23 @@ import { parseSSEEvents } from './sse';
 export interface StreamCallbacks {
   /** Called with each content delta to append to the active assistant message. */
   onDelta: (text: string) => void;
-  /** Called when an intermediate tool call / status event arrives. */
-  onToolCall: (call: StreamToolCall) => void;
-  /** Called when a status event arrives (e.g. "thinking", "calling tool"). */
-  onStatus: (status: string) => void;
+  /** Called when a reassembled tool call chunk arrives for a given index. */
+  onToolCallDelta: (call: StreamToolCallDelta) => void;
   /** Called when the stream reaches its end (done event or closed connection). */
   onDone: () => void;
   /** Called on network / parse / HTTP errors. */
   onError: (error: Error) => void;
 }
 
-export interface StreamToolCall {
-  id: string;
-  name: string;
+export interface StreamToolCallDelta {
+  /** Index of the tool call within the chunk (used for reassembly). */
+  index: number;
+  /** Tool call id (present on the first chunk for a given index). */
+  id?: string;
+  /** Tool name (present on the first chunk for a given index). */
+  name?: string;
+  /** Accumulated JSON arguments string (appended across chunks). */
   arguments: string;
-  reasoning?: string;
 }
 
 export interface StreamOptions {
@@ -31,25 +33,25 @@ export interface StreamOptions {
 }
 
 /**
- * SSE/stream chat client.
+ * OpenAI-compatible SSE/stream chat client.
  *
- * POSTs to <baseUrl>/api/chat with a Bearer token from localStorage and streams
- * ReadableStream chunks as SSE events. Content deltas are fed to onDelta,
- * intermediate tool calls / status events to onToolCall / onStatus.
+ * POSTs to <baseUrl>/v1/chat/completions with `stream: true` and a Bearer
+ * token (when configured). Streams ReadableStream chunks as SSE events and
+ * reassembles streamed `tool_calls` chunks by `index`.
  *
- * This service is backend-agnostic: it expects the server to emit SSE events of
- * the form:
+ * Expected server SSE format (OpenAI chat.completion.chunk):
  *
- *   event: delta
- *   data: {"delta": "Hello wo"}
+ *   data: {"id": "...", "object": "chat.completion.chunk", "choices": [
+ *     {"index": 0, "delta": {"content": "Hello wo"}}
+ *   ]}
  *
- *   event: tool_call
- *   data: {"id": "call_1", "name": "edit_file", "arguments": {...}, "reasoning": "..."}
+ *   data: {"id": "...", "object": "chat.completion.chunk", "choices": [
+ *     {"index": 0, "delta": {"tool_calls": [
+ *       {"index": 0, "id": "call_1", "function": {"name": "edit_file", "arguments": "{\"pa"}}
+ *     ]}}
+ *   ]}
  *
- *   event: status
- *   data: {"status": "thinking"}
- *
- *   event: done
+ *   data: [DONE]
  */
 export async function streamChat({
   baseUrl,
@@ -59,17 +61,23 @@ export async function streamChat({
   callbacks,
   signal,
 }: StreamOptions): Promise<void> {
-  const url = baseUrl.endsWith('/') ? `${baseUrl.slice(0, -1)}/api/chat` : `${baseUrl}/api/chat`;
+  const url = baseUrl.endsWith('/')
+    ? `${baseUrl.slice(0, -1)}/v1/chat/completions`
+    : `${baseUrl}/v1/chat/completions`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
 
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages,
@@ -101,6 +109,9 @@ export async function streamChat({
   const decoder = new TextDecoder();
   let buffer = '';
 
+  // Reassemble tool_calls chunks by index across the stream.
+  const toolCallBuffer = new Map<number, StreamToolCallDelta>();
+
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -111,46 +122,46 @@ export async function streamChat({
       buffer = remaining;
 
       for (const evt of events) {
+        // OpenAI streams end with a [DONE] marker.
+        if (evt.data === '[DONE]') {
+          callbacks.onDone();
+          return;
+        }
+
         try {
           const payload = evt.data ? JSON.parse(evt.data) : {};
+          const choices = Array.isArray(payload.choices) ? payload.choices : [];
 
-          switch (evt.event) {
-            case 'delta':
-            case 'message':
-              if (payload.delta) callbacks.onDelta(payload.delta);
-              else if (typeof payload.content === 'string')
-                callbacks.onDelta(payload.content);
-              break;
+          for (const choice of choices) {
+            const delta = choice.delta ?? {};
 
-            case 'tool_call':
-            case 'tool_calls': {
-              if (payload.id && payload.name) {
-                callbacks.onToolCall({
-                  id: payload.id,
-                  name: payload.name,
-                  arguments:
-                    typeof payload.arguments === 'string'
-                      ? payload.arguments
-                      : JSON.stringify(payload.arguments ?? {}, null, 2),
-                  reasoning: payload.reasoning,
-                });
-              }
-              break;
+            // Content delta.
+            if (typeof delta.content === 'string' && delta.content) {
+              callbacks.onDelta(delta.content);
             }
 
-            case 'status':
-              callbacks.onStatus(
-                typeof payload.status === 'string'
-                  ? payload.status
-                  : typeof payload.message === 'string'
-                    ? payload.message
-                    : ''
-              );
-              break;
+            // Tool call deltas — reassemble by index.
+            const toolCalls = Array.isArray(delta.tool_calls)
+              ? delta.tool_calls
+              : [];
 
-            case 'done':
-              callbacks.onDone();
-              return;
+            for (const tc of toolCalls) {
+              const index = typeof tc.index === 'number' ? tc.index : 0;
+              const existing = toolCallBuffer.get(index);
+
+              const merged: StreamToolCallDelta = {
+                index,
+                arguments: (existing?.arguments ?? '') +
+                  (typeof tc.function?.arguments === 'string'
+                    ? tc.function.arguments
+                    : ''),
+                id: tc.id ?? existing?.id,
+                name: tc.function?.name ?? existing?.name,
+              };
+
+              toolCallBuffer.set(index, merged);
+              callbacks.onToolCallDelta(merged);
+            }
           }
         } catch {
           // Malformed individual event — skip and continue streaming.
@@ -158,7 +169,7 @@ export async function streamChat({
       }
     }
 
-    // Connection closed without an explicit done event.
+    // Connection closed without an explicit [DONE] marker.
     callbacks.onDone();
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -172,15 +183,16 @@ export async function streamChat({
 }
 
 /**
- * Convert a streamed tool call event into a Message-shaped ToolCall so it can
- * be stored in the conversation and rendered by MessageBubble's collapsible
- * cards.
+ * Convert a reassembled stream tool call delta into a Message-shaped ToolCall
+ * so it can be stored in the conversation and rendered by MessageBubble's
+ * collapsible cards.
  */
-export function streamToolCallToToolCall(call: StreamToolCall): ToolCall {
+export function streamToolCallDeltaToToolCall(
+  call: StreamToolCallDelta
+): ToolCall {
   return {
-    id: call.id,
-    name: call.name,
+    id: call.id ?? `call_${call.index}`,
+    name: call.name ?? `tool_${call.index}`,
     arguments: call.arguments,
-    reasoning: call.reasoning,
   };
 }

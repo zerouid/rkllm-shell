@@ -4,7 +4,6 @@ import type {
   FileAttachment,
   Message,
   Settings,
-  ToolCall,
 } from './types';
 import {
   loadActiveConversationId,
@@ -17,7 +16,7 @@ import {
   saveSettings,
   saveSidebarCollapsed,
 } from './lib/storage';
-import { streamChat, streamToolCallToToolCall } from './lib/chatStream';
+import { streamChat, streamToolCallDeltaToToolCall, type StreamToolCallDelta } from './lib/chatStream';
 import { applyTheme } from './lib/theme';
 import { ChatViewport } from './components/ChatViewport';
 import { PromptComposer } from './components/PromptComposer';
@@ -34,6 +33,9 @@ export default function App() {
   // Streaming state
   const abortControllerRef = useRef<AbortController | null>(null);
   const streamingIdRef = useRef<string | null>(null);
+  const toolCallsByIndexRef = useRef<Map<number, StreamToolCallDelta>>(
+    new Map()
+  );
 
   // Refs so callbacks always read the latest values without recreating the callback.
   const activeConversation = useMemo(
@@ -228,7 +230,8 @@ export default function App() {
                 if (c.id !== targetId) return c;
                 const lastIdx = c.messages.length - 1;
                 const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant') return c;
+                if (last.id !== assistantId || last.role !== 'assistant')
+                  return c;
                 const updated: Message = {
                   ...last,
                   content: last.content + delta,
@@ -241,42 +244,23 @@ export default function App() {
               })
             );
           },
-          onToolCall: (call) => {
-            const tc = streamToolCallToToolCall(call);
+          onToolCallDelta: (delta) => {
+            toolCallsByIndexRef.current.set(delta.index, delta);
             setConversations((prev) =>
               prev.map((c) => {
                 if (c.id !== targetId) return c;
                 const lastIdx = c.messages.length - 1;
                 const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant') return c;
+                if (last.id !== assistantId || last.role !== 'assistant')
+                  return c;
+                // Rebuild toolCalls from the accumulated buffer so each index
+                // is rendered once, with its latest merged arguments.
+                const toolCalls = Array.from(
+                  toolCallsByIndexRef.current.values()
+                ).map(streamToolCallDeltaToToolCall);
                 const updated: Message = {
                   ...last,
-                  toolCalls: [...(last.toolCalls ?? []), tc],
-                };
-                return {
-                  ...c,
-                  messages: [...c.messages.slice(0, lastIdx), updated],
-                  updatedAt: now(),
-                };
-              })
-            );
-          },
-          onStatus: (status) => {
-            // Render intermediate status events as collapsible cards too.
-            const tc: ToolCall = {
-              id: `status_${now()}`,
-              name: 'Status',
-              arguments: JSON.stringify({ status }, null, 2),
-            };
-            setConversations((prev) =>
-              prev.map((c) => {
-                if (c.id !== targetId) return c;
-                const lastIdx = c.messages.length - 1;
-                const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant') return c;
-                const updated: Message = {
-                  ...last,
-                  toolCalls: [...(last.toolCalls ?? []), tc],
+                  toolCalls,
                 };
                 return {
                   ...c,
@@ -287,11 +271,13 @@ export default function App() {
             );
           },
           onDone: () => {
+            toolCallsByIndexRef.current.clear();
             setIsGenerating(false);
             abortControllerRef.current = null;
             streamingIdRef.current = null;
           },
           onError: (err) => {
+            toolCallsByIndexRef.current.clear();
             setIsGenerating(false);
             abortControllerRef.current = null;
             streamingIdRef.current = null;
