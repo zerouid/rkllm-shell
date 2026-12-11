@@ -85,3 +85,13 @@ The rkllm_set_function_tools() FFI call (from rkllm-api-sys) does NOT cause Qwen
 | Qwen3-VL-8B model config | /home/vanko/models/Qwen3-VL-8B-Instruct_RK3588_w8a8.rkllm.json | Model loading | Sidecar config: model_family=qwen3, tool_calling_format=qwen3_xml |
 | Qwen3.5-9B model config | /home/vanko/models/qwen3.5-9b-stock-w8a8-g512-rk3588-ctx8192.rkllm.json | Model loading | Sidecar config: model_family=qwen3, tool_calling_format=qwen3_xml |
 | Qwen2.5-7B model config | /home/vanko/models/Qwen2.5-7B-Coder-Instruct-rkllm/Qwen2.5-Coder-7B-Instruct.rkllm.json | Model loading | Sidecar config: model_family=qwen2, tool_calling_format=qwen2_xml (tool calling not supported in this export) |
+
+# Project Rules
+- Build a 100% static Single Page Application (SPA) with Vite, React, TypeScript, and Tailwind CSS.
+- Do not add SSR, backend dependencies, or Node-only APIs.
+- Store Base URL, optional Bearer Token, active model, and chat sessions in `localStorage`.
+- Send `Authorization: Bearer <token>` on all requests when a token is configured.
+- **Chat & Tool Calls (OpenAI API)**: Use `POST {baseUrl}/v1/chat/completions` with `stream: true`. Reassemble streamed `tool_calls` chunks by `index` and render tool name, JSON arguments, and results in collapsible accordion cards.
+- **Model Management (Ollama API)**: Use `GET {baseUrl}/api/tags` to list models, `POST {baseUrl}/api/show` for details, `POST {baseUrl}/api/pull` (streaming NDJSON progress), and `DELETE {baseUrl}/api/delete`.
+- Follow all visual tokens, typography, and layout rules defined in `DESIGN.md`.
+
