@@ -44,7 +44,7 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<FileAttachment[]>([]);
 
-  // Persisted preferences
+  // Apply theme from localStorage / prefers-color-scheme
   useEffect(() => {
     applyTheme(loadTheme());
   }, []);
@@ -63,11 +63,6 @@ export default function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
-
-  // Apply theme from localStorage / prefers-color-scheme
-  useEffect(() => {
-    applyTheme(loadTheme());
-  }, []);
 
   const handleNewConversation = useCallback(() => {
     const id = crypto.randomUUID();

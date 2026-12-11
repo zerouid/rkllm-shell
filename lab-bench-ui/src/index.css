@@ -123,11 +123,6 @@
     flex-direction: column;
   }
 
-  .chat-viewport:empty,
-  .chat-viewport:focus-within {
-    align-items: flex-start;
-  }
-
   .composer {
     @apply flex flex-col border-t border-line bg-surface shrink-0;
     position: sticky;
