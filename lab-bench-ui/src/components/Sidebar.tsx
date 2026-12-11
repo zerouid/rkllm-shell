@@ -29,7 +29,7 @@ export function Sidebar({
       <div className="flex items-center gap-2 p-3 border-b border-line bg-surface">
         {!collapsed && (
           <span className="font-serif text-xl font-semibold text-ink tracking-tight">
-            nChat
+            Lab Bench
           </span>
         )}
         <button

@@ -1,8 +1,8 @@
-# nChat Design System
+# Lab Bench Design System
 
 Static AI agent web UI for RKLLM Shell — local/edge LLM inference on Rockchip NPU hardware.
 
-**Subject:** nChat ("The BROKE Team") — a browser chat front end for the RKLLM HTTP server.  
+**Subject:** Lab Bench — a browser chat front end for the RKLLM HTTP server.  
 **Audience:** developers and embedded engineers running models on-device.  
 **Primary job:** converse with AI agents, inspect agent tool calls and reasoning traces, attach files (code, logs, images), and send prompts — all on a single page, without an account or a cloud round-trip to a SaaS provider.
 
@@ -14,7 +14,7 @@ This document is the single source of truth for the UI's visual design. Implemen
 
 ### Color — "drafting bench"
 
-Grounded in the subject: engineering/drafting vernacular (paper, ink, blueprint lines), local/edge AI (grounded, not cloud-pastel), beaver-builder industriousness (warm dark ink rather than cold void). One accent only: petrol teal. Everything else stays quiet.
+Grounded in the subject: engineering/drafting vernacular (paper, ink, blueprint lines), local/edge AI (grounded, not cloud-pastel). One accent only: petrol teal. Everything else stays quiet.
 
 **Light mode**
 
@@ -80,7 +80,7 @@ ASCII wireframe (desktop):
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  nChat  [beaver]           ☰  ?  ⤢                         │  header (sticky top)
+│  Lab Bench           ☰  ?  ⤢                         │  header (sticky top)
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │   ●  You told the agent to refactor the parser...          │  bot message (left)
