@@ -1,0 +1,378 @@
+@import "tailwindcss";
+
+/* ── DESIGN.md tokens ── */
+@theme {
+  /* Color — "drafting bench" light mode */
+  --color-ink: #121418;
+  --color-paper: #F4F5F7;
+  --color-surface: #FFFFFF;
+  --color-line: #E4E7EB;
+  --color-accent: #2F6B7A;
+  --color-accent-hover: #245863;
+  --color-accent-soft: #DCE8EC;
+  --color-muted: #6B7078;
+  --color-error: #B3402E;
+  --color-ok: #3A7D44;
+
+  /* Typography */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, "Courier New", monospace;
+
+  /* Spacing (Tailwind default scale matches DESIGN.md: 1=4px … 8=48px) */
+  --spacing-1: 0.25rem;
+  --spacing-2: 0.5rem;
+  --spacing-3: 0.75rem;
+  --spacing-4: 1rem;
+  --spacing-5: 1.5rem;
+  --spacing-6: 2rem;
+  --spacing-8: 3rem;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-2xl: 1.953rem;
+  --text-3xl: 2.441rem;
+
+  --leading-sans: 1.5;
+  --leading-serif: 1.65;
+}
+
+@theme when=dark {
+  /* Color — warm deep charcoal dark mode */
+  --color-ink: #EAE9E3;
+  --color-paper: #12100E;
+  --color-surface: #1A1712;
+  --color-line: #2B2721;
+  --color-accent: #8FB7BE;
+  --color-accent-hover: #7aa3ad;
+  --color-accent-soft: #243234;
+  --color-muted: #A6A196;
+  --color-error: #D87A62;
+  --color-ok: #5FA866;
+}
+
+/* ── Base ── */
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    color-scheme: light dark;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-paper text-ink antialiased;
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--leading-sans);
+    min-height: 100vh;
+  }
+
+  /* Visible focus indicator for keyboard navigation (both modes) */
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-paper rounded-sm;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif);
+    line-height: var(--leading-serif);
+    color: var(--color-ink);
+  }
+}
+
+/* ── Components ── */
+@layer components {
+  .app {
+    @apply flex flex-col h-screen max-w-full overflow-hidden;
+  }
+
+  .shell {
+    @apply flex flex-1 overflow-hidden bg-paper;
+  }
+
+  .sidebar {
+    @apply hidden lg:flex flex-col w-64 border-r border-line shrink-0 transition-all duration-200;
+  }
+
+  .sidebar.collapsed {
+    @apply w-16;
+  }
+
+  .main {
+    @apply flex-1 flex flex-col min-w-0 overflow-hidden;
+  }
+
+  .chat-viewport {
+    @apply flex-1 overflow-y-auto p-4 lg:p-6 min-h-0;
+    /* center content vertically when empty */
+    display: flex;
+    flex-direction: column;
+  }
+
+  .composer {
+    @apply flex flex-col border-t border-line bg-surface shrink-0;
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+  }
+
+  /* Message bubbles */
+  .message {
+    @apply rounded-md border border-line p-3 leading-sans max-w-[60ch] break-words;
+  }
+
+  .message.bot {
+    @apply bg-surface text-ink ml-0 mr-auto;
+  }
+
+  .message.user {
+    @apply bg-accent text-white ml-auto mr-0 rounded-br-sm;
+  }
+
+  .message.tool {
+    @apply bg-accent-soft text-ink border-dashed text-sm ml-0 mr-auto;
+  }
+
+  .message-label {
+    @apply text-xs text-muted font-sans mb-1 ml-0.5;
+  }
+
+  .message-meta {
+    @apply text-xs text-muted mt-1;
+  }
+  .message.bot .message-meta {
+    @apply ml-0.5;
+  }
+  .message.user .message-meta {
+    @apply ml-auto mr-0.5 text-right;
+  }
+
+  /* Collapsible tool-call / reasoning block */
+  .collapsible {
+    @apply border border-line rounded-md overflow-hidden mb-3;
+  }
+  .collapsible summary {
+    @apply cursor-pointer px-3 py-2 text-sm font-sans text-ink outline-none select-none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .collapsible summary .chevron {
+    @apply text-muted transition-transform duration-200;
+    line-height: 1;
+  }
+  .collapsible[open] summary .chevron {
+    @apply rotate-90;
+  }
+  .collapsible summary::-webkit-details-marker {
+    display: none;
+  }
+  .collapsible summary::marker {
+    content: "";
+  }
+  .collapsible[open] summary {
+    @apply border-b border-line pb-2;
+  }
+  .collapsible-content {
+    @apply p-3 font-mono text-sm leading-relaxed overflow-x-auto max-h-[40vh];
+    background: var(--color-paper);
+  }
+
+  /* File chip */
+  .file-chip {
+    @apply inline-flex items-center gap-2 border border-line rounded-sm bg-surface px-2.5 py-1.5 text-sm;
+  }
+  .file-chip.image {
+    @apply border-accent-soft bg-accent-soft/50;
+  }
+  .file-chip .remove {
+    @apply p-1 rounded-md text-muted hover:bg-error hover:text-white transition-colors;
+    line-height: 1;
+  }
+
+  /* Prompt composer */
+  .composer-textarea {
+    @apply w-full min-h-[2.5rem] max-h-[12rem] resize-y border border-line rounded-md bg-surface text-ink p-3 font-sans text-base leading-sans;
+    @apply focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+  .composer-textarea::placeholder {
+    @apply text-muted;
+  }
+
+  .composer-actions {
+    @apply flex items-center gap-2 mt-2;
+  }
+
+  .icon-btn {
+    @apply p-1.5 rounded-sm border border-line text-muted hover:bg-accent-soft hover:text-accent transition-colors;
+    line-height: 1;
+  }
+  .send-btn {
+    @apply px-4 py-2 rounded-md bg-accent text-white font-medium text-sm hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors;
+  }
+  .stop-btn {
+    @apply px-4 py-2 rounded-md bg-error text-white font-medium text-sm hover:bg-[#B3402E]/90 transition-colors;
+  }
+
+  /* Empty state */
+  .empty-state {
+    @apply flex flex-col items-center gap-3 text-muted max-w-[60ch] text-center mx-auto mt-auto;
+  }
+
+  /* Settings modal */
+  .modal-overlay {
+    @apply fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm;
+  }
+  .modal {
+    @apply bg-surface border border-line rounded-lg p-5 w-full max-w-md shadow-xl text-ink;
+    @apply max-h-[85vh] overflow-y-auto;
+  }
+  .modal-title {
+    @apply text-lg font-serif font-semibold mb-4;
+  }
+  .settings-field {
+    @apply mb-4;
+  }
+  .settings-label {
+    @apply block text-sm font-medium text-ink mb-1;
+  }
+  .settings-input {
+    @apply w-full border border-line rounded-sm bg-paper text-ink p-2 font-sans text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+  .settings-hint {
+    @apply mt-1 text-xs text-muted;
+  }
+  .modal-actions {
+    @apply flex justify-end gap-2 mt-6 pt-4 border-t border-line;
+  }
+
+  /* Utilities */
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  /* Scrollbar */
+  .custom-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+  .custom-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scroll::-webkit-scrollbar-thumb {
+    @apply bg-line rounded-full;
+  }
+  .custom-scroll::-webkit-scrollbar-thumb:hover {
+    @apply bg-muted;
+  }
+
+  /* Fullscreen mode */
+  body.fullscreen-mode {
+    @apply overflow-hidden h-screen;
+  }
+  body.fullscreen-mode .app {
+    @apply h-screen;
+  }
+  body.fullscreen-mode .main {
+    @apply h-full;
+  }
+
+  /* Markdown rendering within message bubbles */
+  .message h1,
+  .message h2,
+  .message h3,
+  .message h4 {
+    font-family: var(--font-display);
+    @apply font-semibold text-ink mb-2 mt-4;
+    line-height: var(--leading-serif);
+  }
+  .message h1 { @apply text-xl; }
+  .message h2 { @apply text-lg; }
+  .message h3 { @apply text-base; }
+  .message h4 { @apply text-sm; }
+
+  .message p {
+    @apply mb-2 last:mb-0 whitespace-pre-wrap;
+  }
+
+  .message a {
+    @apply text-accent underline underline-offset-2 hover:no-underline;
+  }
+
+  .message strong,
+  .message b {
+    @apply font-semibold;
+  }
+
+  .message em,
+  .message i {
+    @apply italic;
+  }
+
+  .message ul,
+  .message ol {
+    @apply mb-2 last:mb-0 pl-4 whitespace-pre-wrap;
+  }
+  .message ul { @apply list-disc; }
+  .message ol { @apply list-decimal; }
+
+  .message blockquote {
+    @apply border-l-2 border-accent pl-3 italic text-muted my-2;
+  }
+
+  .message hr {
+    @apply border-t border-line my-3;
+  }
+
+  .message pre code {
+    @apply block p-0 m-0;
+  }
+
+  /* Highlight.js inline token color overrides for dark-first palette */
+  .message .hljs-keyword,
+  .message .hljs-selector-tag,
+  .message .hljs-literal {
+    color: #c678dd !important;
+  }
+  .message .hljs-function,
+  .message .hljs-title {
+    color: #61afef !important;
+  }
+  .message .hljs-string {
+    color: #98c379 !important;
+  }
+  .message .hljs-number,
+  .message .hljs-regexp {
+    color: #d19a66 !important;
+  }
+  .message .hljs-comment,
+  .message .hljs-quote {
+    color: #5c6370 !important;
+    font-style: italic;
+  }
+  .message .hljs-attr,
+  .message .hljs-property {
+    color: #d19a66 !important;
+  }
+  .message .hljs-built_in {
+    color: #61afef !important;
+  }
+  .message .hljs-type,
+  .message .hljs-class {
+    color: #e5c07b !important;
+  }
+}
