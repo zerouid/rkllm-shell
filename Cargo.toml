@@ -36,3 +36,12 @@ include_dir = "0.7"
 mime_guess = "2.0"
 rig = { version = "0.41", features = ["agent", "memory", "sqlite", "derive"] }
 rig-core = { version = "0.41", features = ["derive"] }
+
+# Dev-only dependencies (used in tests)
+async-trait = "0.1"
+httpmock = "0.7"
+tempfile = "3.8"
+proptest = "1.0"
+tokio-test = "0.4"
+wiremock = "0.5"
+axum-test = "21"
