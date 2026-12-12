@@ -36,8 +36,6 @@ anyhow = "1.0"
 # - zip 9.0.5+ fixes CVE-2026-115905 (CRITICAL) and CVE-2026-115909 (HIGH)
 # - openssl 0.10.x for transitive dep vulnerability patching
 # - rustls-webpki 0.103.13+ fixes CVE-2026-93599 (CRL parsing DoS)
-zip = "9.0.5"
-openssl = "0.10"
 rustls-webpki = "0.103.13"
 minijinja = { version = "3", features = ["serde"] }
 schemars = "1.0"
