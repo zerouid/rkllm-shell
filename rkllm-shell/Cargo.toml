@@ -4,55 +4,45 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-hf-hub = "0.3"
-axum = "0.8.4"
-chrono = { version = "0.4.41", features = ["serde"] }
-clap = { version = "4.5.39", features = ["derive"] }
-config = "0.15.11"
-directories = "6.0.0"
-log = { version = "0.4.27", features = ["std"] }
-owo-colors = { version = "4.2.1", features = ["supports-colors"] }
 rkllm-api-sys = { workspace = true }
-serde = { version = "1.0.219", features = ["derive"] }
-serde_json = { version = "1.0.140", features = ["raw_value"] }
-thiserror = "2.0.12"
-tokio = { version = "1", features = ["full"] }
-utoipa = { version = "5.4.0", features = ["axum_extras", "chrono", "macros"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
-utoipa-axum = "0.2"
-clap-repl = { version = "0.3.2", features = ["async"] }
-reqwest = { workspace = true, features = ["json"]}
-sha2 = "0.10"
-tokio-stream = "0.1"
-futures = "0.3"
-image = "0.25"
-# zip bumped to 9.x to fix CVE-2026-115905 (CRITICAL) and CVE-2026-115909 (HIGH)
-zip = "9.0.5"
-# openssl bumped to fix reported vulnerabilities (transitive dep of reqwest)
-openssl = "0.10"
-base64 = "0.22"
-anyhow = "1.0"
-# Security pins:
-# - zip 9.0.5+ fixes CVE-2026-115905 (CRITICAL) and CVE-2026-115909 (HIGH)
-# - openssl 0.10.x for transitive dep vulnerability patching
-# - rustls-webpki 0.103.13+ fixes CVE-2026-93599 (CRL parsing DoS)
-zip = "9.0.5"
-openssl = "0.10"
-rustls-webpki = "0.103.13"
-minijinja = { version = "3", features = ["serde"] }
-schemars = "1.0"
-include_dir = "0.7"
-mime_guess = "2.0"
-# rig framework for AI agents
-rig = { version = "0.41", features = ["agent", "memory", "sqlite", "derive"] }
-rig-core = { version = "0.41", features = ["derive"] }
-# Test infrastructure dependencies
-async-trait = "0.1"
-httpmock = "0.7"
-tempfile = "3.8"
-proptest = "1.0"
-tokio-test = "0.4"
-wiremock = "0.5"
-axum-test = "21"
+reqwest = { workspace = true, features = ["json"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["full"] }
+chrono = { workspace = true, features = ["serde"] }
+clap = { workspace = true, features = ["derive"] }
+clap-repl = { workspace = true, features = ["async"] }
+config = { workspace = true }
+directories = { workspace = true }
+hf-hub = { workspace = true }
+log = { workspace = true, features = ["std"] }
+owo-colors = { workspace = true, features = ["supports-colors"] }
+axum = { workspace = true }
+utoipa = { workspace = true, features = ["axum_extras", "chrono", "macros"] }
+utoipa-swagger-ui = { workspace = true, features = ["axum"] }
+utoipa-axum = { workspace = true }
+sha2 = { workspace = true }
+tokio-stream = { workspace = true }
+futures = { workspace = true }
+image = { workspace = true }
+zip = { workspace = true }
+openssl = { workspace = true }
+base64 = { workspace = true }
+anyhow = { workspace = true }
+rustls-webpki = { workspace = true }
+minijinja = { workspace = true, features = ["serde"] }
+schemars = { workspace = true }
+include_dir = { workspace = true }
+mime_guess = { workspace = true }
+rig = { workspace = true, features = ["agent", "memory", "sqlite", "derive"] }
+rig-core = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+httpmock = { workspace = true }
+tempfile = { workspace = true }
+proptest = { workspace = true }
+tokio-test = { workspace = true }
+wiremock = { workspace = true }
+axum-test = { workspace = true }
 
 [dev-dependencies]
