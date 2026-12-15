@@ -7,7 +7,7 @@ const THEME_KEY = 'rkllm_theme';
 const SIDEBAR_COLLAPSED_KEY = 'rkllm_sidebar_collapsed';
 
 const DEFAULT_SETTINGS: Settings = {
-  apiBaseUrl: 'http://localhost:3000',
+  apiBaseUrl: '',
   bearerToken: '',
   modelId: '',
   systemPrompt: 'You are a helpful assistant.',

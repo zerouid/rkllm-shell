@@ -113,9 +113,12 @@ export async function streamChat({
   callbacks,
   signal,
 }: StreamOptions): Promise<void> {
-  const url = baseUrl.endsWith('/')
-    ? `${baseUrl.slice(0, -1)}/v1/chat/completions`
-    : `${baseUrl}/v1/chat/completions`;
+  // Same-origin by default (UI and API served by the same service).
+  // Prepend baseUrl only when explicitly configured.
+  const path = '/v1/chat/completions';
+  const url = baseUrl.trim()
+    ? `${baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl}${path}`
+    : path;
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',

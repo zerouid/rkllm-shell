@@ -66,6 +66,9 @@ export interface OllamaClientOptions {
 }
 
 function baseUrlFor(options: OllamaClientOptions): string {
+  // Same-origin by default (UI and API served by the same service).
+  // Return baseUrl without trailing slash, or empty string for relative URLs.
+  if (!options.baseUrl.trim()) return '';
   return options.baseUrl.endsWith('/')
     ? options.baseUrl.slice(0, -1)
     : options.baseUrl;
