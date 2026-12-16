@@ -151,6 +151,9 @@ impl OpenAiChatRequestBuilder {
                 tools: None,
                 tool_choice: None,
                 npu_domain_id: None,
+                npu_cpu_num: None,
+                npu_cpu_mask: None,
+                npu_batch: None,
             },
         }
     }

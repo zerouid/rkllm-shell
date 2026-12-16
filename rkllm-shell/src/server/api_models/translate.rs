@@ -238,6 +238,9 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
             tools: None,
             tool_choice: None,
             npu_domain_id: req.npu_domain_id,
+            npu_cpu_num: Some(req.options.npu_cpu_num),
+            npu_cpu_mask: Some(req.options.npu_cpu_mask),
+            npu_batch: Some(req.options.npu_batch),
         }
     }
 }

@@ -74,6 +74,21 @@ pub fn default_npu_domain_id() -> i32 {
     crate::server::ollama_models::default_npu_domain_id()
 }
 
+/// Number of CPU cores enabled for RK3588 NPU inference (matches Python rkllm_infer.py).
+pub fn default_npu_cpu_num() -> i8 {
+    4
+}
+
+/// CPU bitmask for NPU inference on RK3588. 0xF0 = big cores 4-7.
+pub fn default_npu_cpu_mask() -> u32 {
+    0xF0
+}
+
+/// Number of input samples processed concurrently in one forward pass.
+pub fn default_npu_batch() -> u8 {
+    1
+}
+
 pub fn default_model_options() -> ModelOptions {
     ModelOptions {
         num_ctx: default_context_window(),
@@ -88,5 +103,8 @@ pub fn default_model_options() -> ModelOptions {
         min_p: default_min_p(),
         npu_domain_id: crate::server::ollama_models::default_npu_domain_id(),
         embed_flash: default_embed_flash(),
+        npu_cpu_num: default_npu_cpu_num(),
+        npu_cpu_mask: default_npu_cpu_mask(),
+        npu_batch: default_npu_batch(),
     }
 }

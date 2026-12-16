@@ -135,6 +135,15 @@ pub struct OpenAiChatRequest {
     /// Use domain 1-3 for large models needing contiguous memory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npu_domain_id: Option<i32>,
+    /// Number of CPU cores enabled for RK3588 NPU inference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npu_cpu_num: Option<i8>,
+    /// CPU bitmask for NPU inference on RK3588. 0xF0 = big cores 4-7.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npu_cpu_mask: Option<u32>,
+    /// Number of input samples processed concurrently in one forward pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npu_batch: Option<u8>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
