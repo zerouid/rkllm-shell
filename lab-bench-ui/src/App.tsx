@@ -404,6 +404,7 @@ export default function App() {
               setSettings((prev: Settings) => ({ ...prev, modelId }));
             }}
             onSettings={() => setSettingsOpen(true)}
+            onModelManager={() => setModelManagerOpen(true)}
             onRefreshModels={refreshModels}
             onFullscreenToggle={() => {
               document.body.classList.toggle('fullscreen-mode');

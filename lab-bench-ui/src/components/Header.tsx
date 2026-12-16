@@ -8,6 +8,7 @@ interface HeaderProps {
   onModelChange: (modelId: string) => void;
   onSettings: () => void;
   onRefreshModels: () => void;
+  onModelManager: () => void;
   onFullscreenToggle?: () => void;
   isFullscreen?: boolean;
 }
@@ -18,6 +19,7 @@ export function Header({
   connectionStatus,
   onModelChange,
   onSettings,
+  onModelManager,
   onRefreshModels,
   onFullscreenToggle,
   isFullscreen,
@@ -102,6 +104,15 @@ export function Header({
           title="Settings"
         >
           ⚙
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Model Manager"
+          onClick={onModelManager}
+          title="Model Manager"
+        >
+          📦
         </button>
         {onFullscreenToggle && (
           <button
