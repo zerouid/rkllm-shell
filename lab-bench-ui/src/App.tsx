@@ -95,10 +95,6 @@ export default function App() {
 
   // Fetch available models for header dropdown
   const refreshModels = useCallback(async () => {
-    if (!settings.apiBaseUrl.trim()) {
-      setModels([]);
-      return;
-    }
     try {
       const clientOptions: OllamaClientOptions = {
         baseUrl: settings.apiBaseUrl,
