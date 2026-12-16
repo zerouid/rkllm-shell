@@ -70,15 +70,24 @@ export function PromptComposer({
 
       <div className="p-3">
         <div
-          className="relative"
+          className="relative flex items-end gap-2"
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
         >
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Attach files or images"
+            onClick={handleAttachClick}
+            title="Attach files"
+          >
+            📎
+          </button>
           <textarea
             ref={textareaRef}
             id="promptInput"
-            className="composer-textarea"
+            className="composer-textarea flex-1 min-h-[2.5rem]"
             placeholder="Ask your question…"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -91,15 +100,6 @@ export function PromptComposer({
               Drop files here
             </span>
           )}
-          <button
-            type="button"
-            className="icon-btn absolute left-3 bottom-3"
-            aria-label="Attach files or images"
-            onClick={handleAttachClick}
-            title="Attach files"
-          >
-            📎
-          </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -109,7 +109,7 @@ export function PromptComposer({
             className="hidden"
             aria-hidden="true"
           />
-          <div className="composer-actions">
+          <div className="composer-actions flex-shrink-0">
             <button
               type="button"
               className="icon-btn"

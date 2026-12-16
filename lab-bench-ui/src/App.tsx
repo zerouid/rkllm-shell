@@ -450,7 +450,7 @@ export default function App() {
           />
 
           <div className="flex flex-1 min-w-0 overflow-hidden">
-            <ChatViewport messages={messages} />
+            <ChatViewport messages={messages} isGenerating={isGenerating} />
 
             <PromptComposer
               onSend={handleSend}

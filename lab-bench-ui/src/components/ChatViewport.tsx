@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { Message } from '../types';
-import { MessageBubble } from './MessageBubble';
+import MessageBubble from './MessageBubble';
 
 interface ChatViewportProps {
   messages: Message[];
+  isGenerating: boolean;
 }
 
-export function ChatViewport({ messages }: ChatViewportProps) {
+export function ChatViewport({ messages, isGenerating }: ChatViewportProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,6 +38,19 @@ export function ChatViewport({ messages }: ChatViewportProps) {
         {messages.map((m) => (
           <MessageBubble key={m.id} message={m} />
         ))}
+        {isGenerating && (
+          <li className="mb-4">
+            <span className="text-xs text-muted ml-0.5">Assistant</span>
+            <div className="message bot">
+              <div className="flex items-center gap-1 px-3 py-2 text-sm leading-sans max-w-[60ch]">
+                <span className="animate-pulse text-muted">Thinking</span>
+                <span className="animate-pulse text-muted">.</span>
+                <span className="animate-pulse text-muted">.</span>
+                <span className="animate-pulse text-muted">.</span>
+              </div>
+            </div>
+          </li>
+        )}
       </ul>
     </div>
   );
