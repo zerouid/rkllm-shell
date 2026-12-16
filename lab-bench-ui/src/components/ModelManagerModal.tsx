@@ -29,6 +29,8 @@ export function ModelManagerModal({
   clientOptions,
   onModelSelected,
 }: ModelManagerModalProps) {
+  if (!open) return null;
+
   const [models, setModels] = useState<OllamaModel[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
