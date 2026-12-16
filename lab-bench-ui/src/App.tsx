@@ -295,17 +295,29 @@ export default function App() {
             setConversations((prev) =>
               prev.map((c) => {
                 if (c.id !== targetId) return c;
-                const lastIdx = c.messages.length - 1;
-                const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant')
-                  return c;
+                // Find the assistant message we're streaming into (search
+                // from the end, as state updates may shift indices).
+                let idx = c.messages.length - 1;
+                let msg = c.messages[idx];
+                if (msg.id !== assistantId || msg.role !== 'assistant') {
+                  const foundIdx = c.messages.findLastIndex(
+                    (m) => m.id === assistantId && m.role === 'assistant'
+                  );
+                  if (foundIdx === -1) return c;
+                  idx = foundIdx;
+                  msg = c.messages[foundIdx];
+                }
                 const updated: Message = {
-                  ...last,
-                  content: last.content + delta,
+                  ...msg,
+                  content: msg.content + delta,
                 };
                 return {
                   ...c,
-                  messages: [...c.messages.slice(0, lastIdx), updated],
+                  messages: [
+                    ...c.messages.slice(0, idx),
+                    updated,
+                    ...c.messages.slice(idx + 1),
+                  ],
                   updatedAt: now(),
                 };
               })
@@ -316,10 +328,16 @@ export default function App() {
             setConversations((prev) =>
               prev.map((c) => {
                 if (c.id !== targetId) return c;
-                const lastIdx = c.messages.length - 1;
-                const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant')
-                  return c;
+                let idx = c.messages.length - 1;
+                let msg = c.messages[idx];
+                if (msg.id !== assistantId || msg.role !== 'assistant') {
+                  const foundIdx = c.messages.findLastIndex(
+                    (m) => m.id === assistantId && m.role === 'assistant'
+                  );
+                  if (foundIdx === -1) return c;
+                  idx = foundIdx;
+                  msg = c.messages[foundIdx];
+                }
                 const toolCalls = Array.from(
                   toolCallsByIndexRef.current.values()
                 ).map((tc) => ({
@@ -328,12 +346,16 @@ export default function App() {
                   arguments: tc.arguments,
                 }));
                 const updated: Message = {
-                  ...last,
+                  ...msg,
                   toolCalls,
                 };
                 return {
                   ...c,
-                  messages: [...c.messages.slice(0, lastIdx), updated],
+                  messages: [
+                    ...c.messages.slice(0, idx),
+                    updated,
+                    ...c.messages.slice(idx + 1),
+                  ],
                   updatedAt: now(),
                 };
               })
@@ -393,22 +415,23 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar
-        conversations={conversations}
-        activeId={activeId}
-        collapsed={sidebarCollapsed}
-        onSelect={handleSelectConversation}
-        onNew={handleNewConversation}
-        onCollapseToggle={() => {
-          const next = !sidebarCollapsed;
-          setSidebarCollapsed(next);
-          saveSidebarCollapsed(next);
-        }}
-        onSettings={() => setSettingsOpen(true)}
-        onDelete={handleDeleteConversation}
-      />
+      <div className="flex flex-1 h-full">
+        <Sidebar
+          conversations={conversations}
+          activeId={activeId}
+          collapsed={sidebarCollapsed}
+          onSelect={handleSelectConversation}
+          onNew={handleNewConversation}
+          onCollapseToggle={() => {
+            const next = !sidebarCollapsed;
+            setSidebarCollapsed(next);
+            saveSidebarCollapsed(next);
+          }}
+          onSettings={() => setSettingsOpen(true)}
+          onDelete={handleDeleteConversation}
+        />
 
-      <div className="main">
+        <div className="main">
         <div className="flex flex-col h-full">
           <Header
             models={models}
@@ -440,8 +463,9 @@ export default function App() {
           </div>
         </div>
       </div>
+    </div>
 
-      <SettingsModal
+    <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
