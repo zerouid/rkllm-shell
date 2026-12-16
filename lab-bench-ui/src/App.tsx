@@ -33,6 +33,20 @@ import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 
 export default function App() {
+  // UUID helper with fallback for browsers without crypto.randomUUID
+  function generateUUID(): string {
+    if (
+      typeof crypto !== 'undefined' &&
+      typeof crypto.randomUUID === 'function'
+    ) {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
   // Persisted state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -117,7 +131,7 @@ export default function App() {
 
   // Conversation actions
   const handleNewConversation = useCallback(() => {
-    const id = crypto.randomUUID();
+    const id = generateUUID();
     const conv: Conversation = {
       id,
       title: 'New conversation',
@@ -175,9 +189,9 @@ export default function App() {
     (text: string, files: FileAttachment[]) => {
       if (!text.trim() && files.length === 0) return;
 
-      const targetId = activeIdRef.current ?? crypto.randomUUID();
+      const targetId = activeIdRef.current ?? generateUUID();
       const userMessage: Message = {
-        id: crypto.randomUUID(),
+        id: generateUUID(),
         role: 'user',
         content: text,
         createdAt: now(),
@@ -246,7 +260,7 @@ export default function App() {
       );
 
       // Append empty assistant message to stream into
-      const assistantId = crypto.randomUUID();
+      const assistantId = generateUUID();
       const emptyAssistant: Message = {
         id: assistantId,
         role: 'assistant',
@@ -337,7 +351,7 @@ export default function App() {
             abortControllerRef.current = null;
             streamingIdRef.current = null;
             const errorMessage: Message = {
-              id: crypto.randomUUID(),
+              id: generateUUID(),
               role: 'assistant',
               content: `Error: ${err.message}`,
               createdAt: now(),
@@ -412,7 +426,7 @@ export default function App() {
             isFullscreen={isFullscreen}
           />
 
-          <div className="flex-1 min-w-0 overflow-hidden">
+          <div className="flex flex-1 min-w-0 overflow-hidden">
             <ChatViewport messages={messages} />
 
             <PromptComposer
