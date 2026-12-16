@@ -47,7 +47,6 @@ export function ModelManagerModal({
   }, [clientOptions]);
 
   const loadModels = useCallback(async () => {
-    if (!clientRef.current.baseUrl.trim()) return;
     setLoading(true);
     setError(null);
     try {
