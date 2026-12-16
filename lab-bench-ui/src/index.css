@@ -2,15 +2,15 @@
 
 /* ── DESIGN.md tokens ── */
 @theme {
-  /* Color — "drafting bench" light mode */
-  --color-ink: #121418;
-  --color-paper: #F4F5F7;
+  /* Color — "deep drafting bench" light mode */
+  --color-paper: #F8FAFC;
   --color-surface: #FFFFFF;
-  --color-line: #E4E7EB;
-  --color-accent: #2F6B7A;
-  --color-accent-hover: #245863;
-  --color-accent-soft: #DCE8EC;
-  --color-muted: #6B7078;
+  --color-line: #E2E8F0;
+  --color-ink: #0F172A;
+  --color-accent: #1D4ED8;
+  --color-accent-hover: #1E40AF;
+  --color-accent-soft: #DBEAFE;
+  --color-muted: #64748B;
   --color-error: #B3402E;
   --color-ok: #3A7D44;
 
@@ -47,15 +47,15 @@
 }
 
 @theme when=dark {
-  /* Color — warm deep charcoal dark mode */
-  --color-ink: #EAE9E3;
-  --color-paper: #12100E;
-  --color-surface: #1A1712;
-  --color-line: #2B2721;
-  --color-accent: #8FB7BE;
-  --color-accent-hover: #7aa3ad;
-  --color-accent-soft: #243234;
-  --color-muted: #A6A196;
+  /* Color — deep slate dark mode */
+  --color-paper: #0F172A;
+  --color-surface: #1E293B;
+  --color-line: #334155;
+  --color-ink: #F8FAFC;
+  --color-accent: #1D4ED8;
+  --color-accent-hover: #1E40AF;
+  --color-accent-soft: #1E3A8A;
+  --color-muted: #94A3B8;
   --color-error: #D87A62;
   --color-ok: #5FA866;
 }
@@ -223,7 +223,7 @@
     line-height: 1;
   }
   .send-btn {
-    @apply px-4 py-2 rounded-md bg-accent text-white font-medium text-sm hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors;
+    @apply px-4 py-2 rounded-md bg-accent text-white font-medium text-sm hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors;
   }
   .stop-btn {
     @apply px-4 py-2 rounded-md bg-error text-white font-medium text-sm hover:bg-[#B3402E]/90 transition-colors;
