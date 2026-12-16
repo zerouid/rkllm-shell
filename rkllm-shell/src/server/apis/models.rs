@@ -198,6 +198,9 @@ pub async fn retrieve_model(
             min_p: default_min_p(),
             npu_domain_id: default_npu_domain_id(),
             embed_flash: default_embed_flash(),
+            npu_cpu_num: default_npu_cpu_num(),
+            npu_cpu_mask: default_npu_cpu_mask(),
+            npu_batch: default_npu_batch(),
         },
     };
     show_model_info(State(state), Json(request)).await

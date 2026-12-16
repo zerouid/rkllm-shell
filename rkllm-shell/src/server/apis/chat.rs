@@ -402,6 +402,9 @@ pub async fn openai_chat_completions(
             min_p: default_min_p(),
             npu_domain_id: request.npu_domain_id.unwrap_or(default_npu_domain_id()),
             embed_flash: default_embed_flash(),
+            npu_cpu_num: request.npu_cpu_num.unwrap_or(default_npu_cpu_num()),
+            npu_cpu_mask: request.npu_cpu_mask.unwrap_or(default_npu_cpu_mask()),
+            npu_batch: request.npu_batch.unwrap_or(default_npu_batch()),
         },
         tools: request.tools.map(|t| {
             t.into_iter()

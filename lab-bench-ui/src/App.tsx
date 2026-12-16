@@ -33,6 +33,20 @@ import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 
 export default function App() {
+  // UUID helper with fallback for browsers without crypto.randomUUID
+  function generateUUID(): string {
+    if (
+      typeof crypto !== 'undefined' &&
+      typeof crypto.randomUUID === 'function'
+    ) {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
   // Persisted state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -95,10 +109,6 @@ export default function App() {
 
   // Fetch available models for header dropdown
   const refreshModels = useCallback(async () => {
-    if (!settings.apiBaseUrl.trim()) {
-      setModels([]);
-      return;
-    }
     try {
       const clientOptions: OllamaClientOptions = {
         baseUrl: settings.apiBaseUrl,
@@ -121,7 +131,7 @@ export default function App() {
 
   // Conversation actions
   const handleNewConversation = useCallback(() => {
-    const id = crypto.randomUUID();
+    const id = generateUUID();
     const conv: Conversation = {
       id,
       title: 'New conversation',
@@ -179,9 +189,9 @@ export default function App() {
     (text: string, files: FileAttachment[]) => {
       if (!text.trim() && files.length === 0) return;
 
-      const targetId = activeIdRef.current ?? crypto.randomUUID();
+      const targetId = activeIdRef.current ?? generateUUID();
       const userMessage: Message = {
-        id: crypto.randomUUID(),
+        id: generateUUID(),
         role: 'user',
         content: text,
         createdAt: now(),
@@ -250,7 +260,7 @@ export default function App() {
       );
 
       // Append empty assistant message to stream into
-      const assistantId = crypto.randomUUID();
+      const assistantId = generateUUID();
       const emptyAssistant: Message = {
         id: assistantId,
         role: 'assistant',
@@ -285,17 +295,29 @@ export default function App() {
             setConversations((prev) =>
               prev.map((c) => {
                 if (c.id !== targetId) return c;
-                const lastIdx = c.messages.length - 1;
-                const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant')
-                  return c;
+                // Find the assistant message we're streaming into (search
+                // from the end, as state updates may shift indices).
+                let idx = c.messages.length - 1;
+                let msg = c.messages[idx];
+                if (msg.id !== assistantId || msg.role !== 'assistant') {
+                  const foundIdx = c.messages.findLastIndex(
+                    (m) => m.id === assistantId && m.role === 'assistant'
+                  );
+                  if (foundIdx === -1) return c;
+                  idx = foundIdx;
+                  msg = c.messages[foundIdx];
+                }
                 const updated: Message = {
-                  ...last,
-                  content: last.content + delta,
+                  ...msg,
+                  content: msg.content + delta,
                 };
                 return {
                   ...c,
-                  messages: [...c.messages.slice(0, lastIdx), updated],
+                  messages: [
+                    ...c.messages.slice(0, idx),
+                    updated,
+                    ...c.messages.slice(idx + 1),
+                  ],
                   updatedAt: now(),
                 };
               })
@@ -306,10 +328,16 @@ export default function App() {
             setConversations((prev) =>
               prev.map((c) => {
                 if (c.id !== targetId) return c;
-                const lastIdx = c.messages.length - 1;
-                const last = c.messages[lastIdx];
-                if (last.id !== assistantId || last.role !== 'assistant')
-                  return c;
+                let idx = c.messages.length - 1;
+                let msg = c.messages[idx];
+                if (msg.id !== assistantId || msg.role !== 'assistant') {
+                  const foundIdx = c.messages.findLastIndex(
+                    (m) => m.id === assistantId && m.role === 'assistant'
+                  );
+                  if (foundIdx === -1) return c;
+                  idx = foundIdx;
+                  msg = c.messages[foundIdx];
+                }
                 const toolCalls = Array.from(
                   toolCallsByIndexRef.current.values()
                 ).map((tc) => ({
@@ -318,12 +346,16 @@ export default function App() {
                   arguments: tc.arguments,
                 }));
                 const updated: Message = {
-                  ...last,
+                  ...msg,
                   toolCalls,
                 };
                 return {
                   ...c,
-                  messages: [...c.messages.slice(0, lastIdx), updated],
+                  messages: [
+                    ...c.messages.slice(0, idx),
+                    updated,
+                    ...c.messages.slice(idx + 1),
+                  ],
                   updatedAt: now(),
                 };
               })
@@ -341,7 +373,7 @@ export default function App() {
             abortControllerRef.current = null;
             streamingIdRef.current = null;
             const errorMessage: Message = {
-              id: crypto.randomUUID(),
+              id: generateUUID(),
               role: 'assistant',
               content: `Error: ${err.message}`,
               createdAt: now(),
@@ -383,22 +415,23 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar
-        conversations={conversations}
-        activeId={activeId}
-        collapsed={sidebarCollapsed}
-        onSelect={handleSelectConversation}
-        onNew={handleNewConversation}
-        onCollapseToggle={() => {
-          const next = !sidebarCollapsed;
-          setSidebarCollapsed(next);
-          saveSidebarCollapsed(next);
-        }}
-        onSettings={() => setSettingsOpen(true)}
-        onDelete={handleDeleteConversation}
-      />
+      <div className="flex flex-1 h-full">
+        <Sidebar
+          conversations={conversations}
+          activeId={activeId}
+          collapsed={sidebarCollapsed}
+          onSelect={handleSelectConversation}
+          onNew={handleNewConversation}
+          onCollapseToggle={() => {
+            const next = !sidebarCollapsed;
+            setSidebarCollapsed(next);
+            saveSidebarCollapsed(next);
+          }}
+          onSettings={() => setSettingsOpen(true)}
+          onDelete={handleDeleteConversation}
+        />
 
-      <div className="main">
+        <div className="main">
         <div className="flex flex-col h-full">
           <Header
             models={models}
@@ -408,6 +441,7 @@ export default function App() {
               setSettings((prev: Settings) => ({ ...prev, modelId }));
             }}
             onSettings={() => setSettingsOpen(true)}
+            onModelManager={() => setModelManagerOpen(true)}
             onRefreshModels={refreshModels}
             onFullscreenToggle={() => {
               document.body.classList.toggle('fullscreen-mode');
@@ -415,8 +449,8 @@ export default function App() {
             isFullscreen={isFullscreen}
           />
 
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <ChatViewport messages={messages} />
+          <div className="flex flex-1 min-w-0 overflow-hidden">
+            <ChatViewport messages={messages} isGenerating={isGenerating} />
 
             <PromptComposer
               onSend={handleSend}
@@ -429,8 +463,9 @@ export default function App() {
           </div>
         </div>
       </div>
+    </div>
 
-      <SettingsModal
+    <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}

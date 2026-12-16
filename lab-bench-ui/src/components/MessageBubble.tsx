@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { JSX } from 'react';
 import type { Message } from '../types';
 import { CollapsibleBlock } from './CollapsibleBlock';
@@ -49,7 +49,7 @@ function renderMarkdown(content: string): JSX.Element {
   return <div className="space-y-2">{elements}</div>;
 }
 
-export function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({ message }: { message: Message }) {
   const roleLabels: Record<Message['role'], string> = {
     user: 'You',
     assistant: 'Assistant',
@@ -122,3 +122,5 @@ export function MessageBubble({ message }: { message: Message }) {
     </li>
   );
 }
+
+export default memo(MessageBubble);

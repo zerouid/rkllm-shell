@@ -116,6 +116,9 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         tools: None,
         tool_choice: None,
         npu_domain_id: None,
+        npu_cpu_num: None,
+        npu_cpu_mask: None,
+        npu_batch: None,
     }
 }
 
@@ -143,10 +146,12 @@ pub fn openai_chat_request_with_image(model: &str, image_base64: &str) -> OpenAi
         tools: None,
         tool_choice: None,
         npu_domain_id: None,
+        npu_cpu_num: None,
+        npu_cpu_mask: None,
+        npu_batch: None,
     }
 }
 
-/// Model names for testing
 pub mod models {
     pub const LLAMA_3_2_1B: &str = "llama3.2:1b";
     pub const LLAMA_3_2_3B: &str = "llama3.2:3b";

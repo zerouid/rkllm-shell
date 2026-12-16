@@ -53,16 +53,17 @@ export function SettingsModal({
           <input
             id="api-base-url"
             className="settings-input"
-            type="url"
-            placeholder="http://localhost:3000"
+            type="text"
+            placeholder="(same-origin)"
             value={values.apiBaseUrl}
             onChange={(e) =>
               setValues({ ...values, apiBaseUrl: e.target.value })
             }
-            required
           />
           <p className="settings-hint">
-            Base URL of the RKLLM HTTP server (OpenAI-compatible /v1/chat/completions endpoint).
+            Agent API Base URL. Leave empty for same-origin (UI and API served
+            by the same RKLLM service). Set only when the API is on a different
+            host/port (OpenAI-compatible /v1/chat/completions endpoint).
           </p>
         </div>
 
@@ -128,7 +129,6 @@ export function SettingsModal({
             type="button"
             className="send-btn"
             onClick={handleSave}
-            disabled={!values.apiBaseUrl.trim()}
           >
             Save
           </button>

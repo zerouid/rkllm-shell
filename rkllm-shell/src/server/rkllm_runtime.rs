@@ -653,6 +653,9 @@ impl RkllmRuntime {
             param.skip_special_token = true;
             param.extend_param.base_domain_id = npu_domain_id;
             param.extend_param.embed_flash = if embed_flash { 1 } else { 0 };
+            param.extend_param.enabled_cpus_num = options.npu_cpu_num;
+            param.extend_param.enabled_cpus_mask = options.npu_cpu_mask;
+            param.extend_param.n_batch = options.npu_batch;
 
             let callback_fn: unsafe extern "C" fn(
                 *mut RKLLMResult,

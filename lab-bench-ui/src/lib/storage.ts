@@ -7,7 +7,7 @@ const THEME_KEY = 'rkllm_theme';
 const SIDEBAR_COLLAPSED_KEY = 'rkllm_sidebar_collapsed';
 
 const DEFAULT_SETTINGS: Settings = {
-  apiBaseUrl: 'http://localhost:3000',
+  apiBaseUrl: '',
   bearerToken: '',
   modelId: '',
   systemPrompt: 'You are a helpful assistant.',
@@ -29,7 +29,16 @@ export function saveConversations(conversations: Conversation[]): void {
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
+    const saved = raw ? JSON.parse(raw) : {};
+    const settings = { ...DEFAULT_SETTINGS, ...saved };
+    // Migration: treat the old hardcoded default 'http://localhost:3000'
+    // as same-origin (empty) so existing users don't keep hitting the
+    // wrong host after the relative-URL change.
+    if (settings.apiBaseUrl === 'http://localhost:3000') {
+      settings.apiBaseUrl = '';
+      saveSettings(settings);
+    }
+    return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

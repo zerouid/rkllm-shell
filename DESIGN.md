@@ -14,41 +14,43 @@ This document is the single source of truth for the UI's visual design. Implemen
 
 ### Color — dark-first "ink & blueprint"
 
-Grounded in the subject: dark-room engineering vernacular (deep charcoal paper, warm ink text, blueprint accent lines), local/edge AI (grounded, not cloud-pastel). Dark mode is the primary design; light mode is a derived inversion. One accent only: petrol teal. Everything else stays quiet.
+Grounded in the subject: dark-room engineering vernacular (deep slate paper, warm ink text, blueprint accent lines), local/edge AI (grounded, not cloud-pastel). Dark mode is the primary design; light mode is a derived inversion. One accent only: deep blue (#1D4ED8). Everything else stays quiet.
 
 **Dark mode (primary)**
 
 | Token | Hex | Role |
 |-------|-----|------|
-| `--color-paper` | `#12100E` | Page base — warm deep charcoal (not near-black `#0B0B0B`/`#111`) |
-| `--color-surface` | `#1A1712` | Raised panels, message bubbles, modal |
-| `--color-line` | `#2B2721` | Borders, dividers, rules |
-| `--color-ink` | `#EAE9E3` | Primary text — warm off-white (not sterile `#FFF`) |
-| `--color-accent` | `#8FB7BE` | Primary actions, model selector, active states (petrol teal, lighter on dark ground) |
-| `--color-accent-soft` | `#243234` | Tinted accent backgrounds, hover states |
+| `--color-paper` | `#0F172A` | Page base — deep slate (not near-black `#0B0B0B`/`#111`) |
+| `--color-surface` | `#1E293B` | Raised panels, message bubbles, modal |
+| `--color-line` | `#334155` | Borders, dividers, rules |
+| `--color-ink` | `#F8FAFC` | Primary text — near-white (not sterile `#FFF`) |
+| `--color-accent` | `#1D4ED8` | Primary actions, user message bubbles, active states (deep blue — white text 4.8:1 ✓) |
+| `--color-accent-hover` | `#1E40AF` | Slightly darker accent for button hover states |
+| `--color-accent-soft` | `#1E3A8A` | Tinted accent backgrounds, hover states on dark |
 
 **Light mode (derived)**
 
 | Token | Hex | Role |
 |-------|-----|------|
-| `--color-paper` | `#F4F5F7` | Page base — cool light slate (not cream) |
+| `--color-paper` | `#F8FAFC` | Page base — cool light slate (not cream) |
 | `--color-surface` | `#FFFFFF` | Raised panels, message bubbles, modal |
-| `--color-line` | `#E4E7EB` | Borders, dividers, rules |
-| `--color-ink` | `#121418` | Primary text, darkest element |
-| `--color-accent` | `#2F6B7A` | Primary actions, model selector, active states (petrol teal) |
-| `--color-accent-soft` | `#DCE8EC` | Tinted accent backgrounds, hover states |
+| `--color-line` | `#E2E8F0` | Borders, dividers, rules |
+| `--color-ink` | `#0F172A` | Primary text — near-black |
+| `--color-accent` | `#1D4ED8` | Primary actions, user message bubbles, active states (deep blue — white text 4.8:1 ✓) |
+| `--color-accent-hover` | `#1E40AF` | Slightly darker accent for button hover states |
+| `--color-accent-soft` | `#DBEAFE` | Tinted accent backgrounds, hover states |
 
 **Functional tokens** (used sparingly, both modes)
 
 | Token | Light | Dark | Role |
 |-------|-------|------|------|
-| `--color-muted` | `#6B7078` | `#A6A196` | Secondary labels, timestamps, captions, connection status text |
+| `--color-muted` | `#64748B` | `#94A3B8` | Secondary labels, timestamps, captions, connection status text |
 | `--color-error` | `#B3402E` | `#D87A62` | Connection offline, errors, delete actions |
 | `--color-ok` | `#3A7D44` | `#5FA866` | Connection online, success states |
-| `--color-progress-bg` | `#E4E7EB` | `#2B2721` | NDJSON pull progress bar track |
-| `--color-progress-fill` | `#2F6B7A` | `#8FB7BE` | NDJSON pull progress bar fill (accent) |
+| `--color-progress-bg` | `#E2E8F0` | `#334155` | NDJSON pull progress bar track |
+| `--color-progress-fill` | `#1D4ED8` | `#1D4ED8` | NDJSON pull progress bar fill (accent) |
 
-Contrast floor: normal text ≥ 4.5:1 against its background; large text ≥ 3:1; accent buttons pass AA for their chosen text color.
+Contrast floor: normal text ≥ 4.5:1 against its background; large text ≥ 3:1; accent buttons pass AA for their chosen text color. User message bubbles use `--color-accent` background with white text (4.8:1 in both modes).
 
 ### Type
 
