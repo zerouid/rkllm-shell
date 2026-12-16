@@ -124,7 +124,7 @@ pub(crate) fn build_prompt_from_messages(messages: &[ChatCompletionRequestMessag
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("lang{}\n{}lang\n", role, m.content)
+                format!("<|{}|>\n{}\n<|end|>\n", role, m.content)
             })
             .collect::<Vec<_>>()
             .join("")
@@ -616,7 +616,7 @@ pub(crate) fn build_ollama_messages(messages: &[ChatCompletionRequestMessage], m
                     Role::Assistant => "assistant",
                     Role::Tool => "tool",
                 };
-                format!("lang{}\n{}lang\n", role, m.content)
+                format!("<|{}|>\n{}\n<|end|>\n", role, m.content)
             })
             .collect()
     } else {

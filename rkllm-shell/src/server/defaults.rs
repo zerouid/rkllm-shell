@@ -23,7 +23,7 @@ pub fn default_seed() -> i32 {
 }
 
 pub fn default_num_predict() -> i32 {
-    -1
+    2048
 }
 
 pub fn default_top_k() -> i32 {
