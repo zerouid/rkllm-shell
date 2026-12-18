@@ -174,8 +174,8 @@ export function ModelManagerModal({
               {models.map((m) => {
                 const quant = m.details?.quantization_level ?? '-';
                 const paramSize = m.details?.parameter_size ?? '-';
-                const isPulling = pulling === m.name;
-                const isShowing = showing === m.name;
+                const isPulling = pulling === (m.model ?? m.name);
+                const isShowing = showing === (m.model ?? m.name);
                 return (
                   <div
                     key={m.name}
@@ -197,7 +197,7 @@ export function ModelManagerModal({
                         type="button"
                         className="icon-btn text-xs p-1.5"
                         aria-label={`View details for ${m.name}`}
-                        onClick={() => handleShow(m.name)}
+                        onClick={() => handleShow(m.model ?? m.name)}
                         disabled={isPulling || isShowing}
                         title="View details"
                       >
@@ -207,7 +207,7 @@ export function ModelManagerModal({
                         type="button"
                         className="icon-btn text-xs p-1.5"
                         aria-label={`Pull ${m.name}`}
-                        onClick={() => handlePull(m.name)}
+                        onClick={() => handlePull(m.model ?? m.name)}
                         disabled={isPulling}
                         title="Pull model"
                       >
@@ -217,7 +217,7 @@ export function ModelManagerModal({
                         type="button"
                         className="icon-btn text-xs p-1.5 text-error hover:bg-error/10"
                         aria-label={`Delete ${m.name}`}
-                        onClick={() => setDeleteConfirm(m.name)}
+                        onClick={() => setDeleteConfirm(m.model ?? m.name)}
                         disabled={isPulling || isShowing}
                         title="Delete model"
                       >
@@ -230,7 +230,7 @@ export function ModelManagerModal({
                         <button
                           type="button"
                           className="icon-btn text-xs p-1.5 text-accent hover:bg-accent-soft"
-                          onClick={() => onModelSelected(m.name)}
+                          onClick={() => onModelSelected(m.model ?? m.name)}
                           title="Use this model"
                         >
                           ✓

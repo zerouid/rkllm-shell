@@ -88,20 +88,20 @@ fn find_model_file(models_dir: &PathBuf, model_name: &str) -> Option<PathBuf> {
             }
         }
     }
-    // Recursive search for matching name.
+    // Recursive search for matching name. Compare file_name (with .rkllm
+    // extension) against model_name (which also includes the extension) so
+    // that subdirectory models listed via /api/tags can be resolved.
+    let model_lower = model_name.to_lowercase();
     let mut found = None;
-    let _ = collect_rkllm_files(models_dir, &mut Vec::new())
-        .map(|_| ());
-    // Actually search properly
     let mut all = Vec::new();
     if collect_rkllm_files(models_dir, &mut all).is_ok() {
         for path in all {
-            let file_stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
                 .unwrap_or("")
                 .to_lowercase();
-            if file_stem.contains(&model_name.to_lowercase()) {
+            if file_name.contains(&model_lower) {
                 found = Some(path);
                 break;
             }
@@ -254,6 +254,17 @@ pub async fn list_local_models(
             .unwrap_or("unknown")
             .to_string();
 
+        // Compute the relative path from models_dir so that subdirectory
+        // models (e.g. "DeepSeek-R1/file.rkllm") can be resolved by the
+        // model-loading endpoints. Falls back to the bare basename if the
+        // file is not under models_dir (should not happen).
+        let relative_path = path
+            .strip_prefix(&models_dir)
+            .ok()
+            .and_then(|p| p.to_str())
+            .unwrap_or(&file_name)
+            .to_string();
+
         let modified_at = metadata
             .modified()
             .ok()
@@ -267,8 +278,8 @@ pub async fn list_local_models(
         let quantization = detect_quantization(&file_name);
 
         models.push(ListModelResponse {
-            name: file_name.clone(),
-            model: file_name.clone(),
+            name: file_name.clone(),         // basename for display in the UI
+            model: relative_path,            // relative path for API calls (e.g. "DeepSeek-R1/file.rkllm")
             modified_at,
             size: metadata.len() as i64,
             digest,
