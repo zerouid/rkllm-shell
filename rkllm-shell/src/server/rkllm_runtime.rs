@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -466,11 +467,13 @@ impl RkllmRuntime {
 
     pub fn list_running_models(&self) -> Vec<String> {
         let models = self.running_models.lock().unwrap();
-        // Return only the base model name (first component of the composite key)
-        models
-            .keys()
-            .filter_map(|k| k.split('-').next().map(str::to_string))
-            .collect()
+        // Return the full model name (first component of the composite key,
+        // before the first hyphen that separates model name from options).
+        // Model names may contain hyphens (e.g. "DeepSeek-R1-..."), so we
+        // return the key up to the options section by taking everything
+        // before the pattern "-<num_ctx>-...". Simpler: return the full key
+        // so callers can display or match against it.
+        models.keys().cloned().collect()
     }
 
     /// Returns (or lazily initialises) the model for the given request, then
@@ -724,6 +727,8 @@ impl RkllmRuntime {
         let base = self.models_path.as_ref();
 
         // 1. Exact match as a file (models_path / model).
+        //    This handles both top-level models and subdirectory models
+        //    when the caller passes the relative path (e.g. "DeepSeek-R1/file.rkllm").
         let direct = base.join(model);
         if direct.is_file() {
             return direct.to_string_lossy().into_owned();
@@ -737,27 +742,63 @@ impl RkllmRuntime {
         }
 
         // 3. Recursive search through all subdirectories for an .rkllm file
-        //    whose filename (stem) contains the model name (case-insensitive).
+        //    whose filename matches the model name (case-insensitive).
+        //    We compare file_name (with .rkllm extension) against `model`
+        //    (which may also include the extension), so subdirectory models
+        //    listed via /api/tags can be resolved even if called with just
+        //    the basename.
         if let Ok(entries) = std::fs::read_dir(base) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    if let Some(rkllm) = Self::find_first_rkllm_file(&path) {
-                        let file_stem = rkllm
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        if file_stem.contains(&model.to_lowercase()) {
-                            return rkllm.to_string_lossy().into_owned();
-                        }
-                    }
-                }
+            let mut found = None;
+            let _ = Self::collect_matching_rkllm(
+                base,
+                model,
+                &mut found,
+            );
+            if let Some(rkllm) = found {
+                return rkllm.to_string_lossy().into_owned();
             }
         }
 
         // 4. Fallback: return the direct join (will likely fail at rkllm_init).
         direct.to_string_lossy().into_owned()
+    }
+
+    /// Recursively walk `dir` looking for an .rkllm file whose filename
+    /// (including extension) matches `model` case-insensitively, either
+    /// exactly or as a substring. Stops at the first match and stores it
+    /// in `found`.
+    fn collect_matching_rkllm(
+        dir: &Path,
+        model: &str,
+        found: &mut Option<PathBuf>,
+    ) -> Result<(), std::io::Error> {
+        if found.is_some() {
+            return Ok(());
+        }
+        if !dir.exists() {
+            return Ok(());
+        }
+        let model_lower = model.to_lowercase();
+        for entry in fs::read_dir(dir)? {
+            if found.is_some() {
+                return Ok(());
+            }
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                Self::collect_matching_rkllm(&path, model, found)?;
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rkllm") {
+                let file_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if file_name.contains(&model_lower) {
+                    *found = Some(path);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn parse_request_model_key(request: &CompletionRequest) -> String {
