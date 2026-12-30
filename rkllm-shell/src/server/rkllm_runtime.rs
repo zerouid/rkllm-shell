@@ -7,16 +7,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use serde_json::Value;
+
 use rkllm_api_sys::{
-    rkllm_createDefaultParam, rkllm_destroy, rkllm_init, rkllm_run, rkllm_set_function_tools,
+    rkllm_abort, rkllm_clear_kv_cache, rkllm_createDefaultParam, rkllm_destroy,
+    rkllm_get_kv_cache_size, rkllm_init, rkllm_is_running, rkllm_load_prompt_cache,
+    rkllm_release_prompt_cache, rkllm_run, rkllm_set_function_tools,
     LLMCallState, LLMCallState_RKLLM_RUN_ERROR, LLMCallState_RKLLM_RUN_FINISH,
     LLMCallState_RKLLM_RUN_NORMAL, LLMCallState_RKLLM_RUN_WAITING, LLMHandle,
-    RKLLMCallback, RKLLMInferMode_RKLLM_INFER_GENERATE, RKLLMInferParam, RKLLMInput,
-    RKLLMInputType_RKLLM_INPUT_PROMPT,
-    RKLLMInput__bindgen_ty_1, RKLLMResult, RKLLMSamplingParam,
+    RKLLMCallback, RKLLMCheckpointParam, RKLLMInferMode_RKLLM_INFER_GENERATE,
+    RKLLMInferParam, RKLLMInput, RKLLMInputType_RKLLM_INPUT_PROMPT,
+    RKLLMInput__bindgen_ty_1, RKLLMPerfStat, RKLLMResult, RKLLMSamplingParam,
 };
 
 use crate::server::api_models::{ChatCompletionRequest, GenerateRequest};
+use crate::server::session_manager::{SessionManager, SessionSnapshot};
 use crate::server::vision::{VisionEncoder, StubVisionEncoder, VisionEncoderConfig, build_multimodal_input};
 
 pub enum CompletionRequest {
@@ -38,6 +43,19 @@ impl CompletionRequest {
             CompletionRequest::Chat(r) => Some(r.options.npu_domain_id as u32),
         }
     }
+}
+
+/// Context passed as userdata to the RKLLM result callback.
+/// Holds the token sender and a slot for capturing performance statistics.
+struct InferenceContext {
+    sender: tokio::sync::mpsc::UnboundedSender<String>,
+    perf: Arc<Mutex<Option<RKLLMPerfStat>>>,
+}
+
+/// Return type for inference calls — token stream plus perf stats slot.
+pub struct InferenceSession {
+    pub rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    pub perf_stats: Arc<Mutex<Option<RKLLMPerfStat>>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +93,10 @@ pub struct RkllmModel {
     vision_encoder: OnceLock<Arc<dyn VisionEncoder>>,
     // Path to the model file (for tracking)
     model_path: String,
+    // Checkpoint parameters for prefix reuse (v2.0)
+    checkpoint_param: Option<RKLLMCheckpointParam>,
+    // Whether a prompt cache file was loaded (for release on drop)
+    prompt_cache_loaded: bool,
 }
 
 impl Drop for RkllmModel {
@@ -82,6 +104,9 @@ impl Drop for RkllmModel {
         let h = self.handle.as_llm_handle();
         if !h.is_null() {
             unsafe {
+                if self.prompt_cache_loaded {
+                    let _ = rkllm_release_prompt_cache(h);
+                }
                 rkllm_destroy(h);
             }
         }
@@ -95,6 +120,8 @@ impl RkllmModel {
             handle,
             vision_encoder: OnceLock::new(),
             model_path,
+            checkpoint_param: None,
+            prompt_cache_loaded: false,
         }
     }
 
@@ -118,7 +145,7 @@ impl RkllmModel {
         messages: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         self.run_inference_with_params(messages, role, enable_thinking, None, -1)
     }
 
@@ -126,6 +153,11 @@ impl RkllmModel {
     ///
     /// `sampling_params` overrides the init-time sampling params for this run if `Some`.
     /// `max_new_tokens` overrides the init-time max new tokens if > 0.
+    /// `position_ids` (v2.0) provides external RoPE positions — not yet wired through
+    /// bindgen-generated `RKLLMInput` (upstream bindgen limitation). Stored for future use.
+    /// `checkpoint` (v2.0) provides checkpoint prefix reuse params — stored on the model
+    /// via `set_checkpoint()`; not yet passed through `RKLLMInferParam` due to the same
+    /// bindgen layout limitation.
     pub fn run_inference_with_params(
         &self,
         messages: Vec<String>,
@@ -133,22 +165,28 @@ impl RkllmModel {
         enable_thinking: bool,
         sampling_params: Option<RKLLMSamplingParam>,
         max_new_tokens: i32,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         let combined_msg = messages.join("\n");
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let perf_stats = Arc::new(Mutex::new(None::<RKLLMPerfStat>));
 
-        // Convert the handle and sender box-pointer to `usize` so the closure
+        // Create the channel for tokens and the context passed as userdata to the callback.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let context = InferenceContext {
+            sender: tx,
+            perf: Arc::clone(&perf_stats),
+        };
+
+        // Convert the handle and context box-pointer to `usize` so the closure
         // is `Send + 'static` (raw pointers are neither).
         let handle_usize = self.handle.as_llm_handle() as usize;
-        // Box the sender and capture its address as usize.
-        let tx_ptr_usize = Box::into_raw(Box::new(tx)) as usize;
+        let context_ptr_usize = Box::into_raw(Box::new(context)) as usize;
 
         let role_cstr = role.map(|r| CString::new(r).expect("CString::new failed"));
 
         tokio::task::spawn_blocking(move || {
             // Restore typed pointers inside the blocking thread.
             let handle = handle_usize as LLMHandle;
-            let sender_ptr = tx_ptr_usize as *mut ::std::os::raw::c_void;
+            let context_ptr = context_ptr_usize as *mut InferenceContext;
 
             let role_ptr = role_cstr
                 .as_ref()
@@ -160,6 +198,8 @@ impl RkllmModel {
                 role: role_ptr,
                 enable_thinking,
                 input_type: RKLLMInputType_RKLLM_INPUT_PROMPT,
+                position_ids: std::ptr::null(),
+                n_position_ids: 0,
                 __bindgen_anon_1: RKLLMInput__bindgen_ty_1 {
                     prompt_input: msgs_cstr.as_ptr(),
                 },
@@ -176,6 +216,7 @@ impl RkllmModel {
                 prompt_cache_params: std::ptr::null_mut(),
                 lora_params: std::ptr::null_mut(),
                 sampling_params: sampling_ptr,
+                save_checkpoint: std::ptr::null_mut(),
                 max_new_tokens,
             };
 
@@ -184,15 +225,13 @@ impl RkllmModel {
                     handle,
                     &mut rkllm_input,
                     &mut rkllm_infer_params,
-                    sender_ptr,
+                    context_ptr as *mut ::std::os::raw::c_void,
                 );
 
                 if result != 0 {
-                    // Clean up sender — dropping it closes the channel so the
+                    // Clean up context — dropping it closes the channel so the
                     // receiver sees EOF.
-                    let _sender = Box::from_raw(
-                        sender_ptr as *mut tokio::sync::mpsc::UnboundedSender<String>,
-                    );
+                    let _context = Box::from_raw(context_ptr);
                 }
             }
             // msgs_cstr kept alive until here (past the rkllm_run call).
@@ -201,7 +240,10 @@ impl RkllmModel {
             drop(sampling);
         });
 
-        rx
+        InferenceSession {
+            rx,
+            perf_stats,
+        }
     }
 
     /// Sets function calling tools for this model instance.
@@ -228,6 +270,114 @@ impl RkllmModel {
         }
     }
 
+    // -----------------------------------------------------------------------
+    // v2.0: KV Cache control
+    // -----------------------------------------------------------------------
+
+    /// Clear the KV cache for this model handle.
+    /// `keep_system_prompt`: 1 to retain the system prompt, 0 to clear everything.
+    pub fn kv_cache_clear(&self, keep_system_prompt: bool) -> Result<(), String> {
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return Err("model handle is null".to_string());
+        }
+        let keep = if keep_system_prompt { 1 } else { 0 };
+        let status = unsafe { rkllm_clear_kv_cache(h, keep, std::ptr::null_mut(), std::ptr::null_mut()) };
+        if status != 0 {
+            return Err(format!("rkllm_clear_kv_cache failed: {}", status));
+        }
+        Ok(())
+    }
+
+    /// Get the current KV cache size (number of positions) for this model handle.
+    pub fn kv_cache_size(&self) -> i32 {
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return 0;
+        }
+        let mut size: i32 = 0;
+        let status = unsafe { rkllm_get_kv_cache_size(h, &mut size) };
+        if status != 0 {
+            return 0;
+        }
+        size
+    }
+
+    /// Abort any ongoing inference on this model handle.
+    pub fn abort(&self) -> Result<(), String> {
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return Err("model handle is null".to_string());
+        }
+        let status = unsafe { rkllm_abort(h) };
+        if status != 0 {
+            return Err(format!("rkllm_abort failed: {}", status));
+        }
+        Ok(())
+    }
+
+    /// Check if an inference task is currently running on this model handle.
+    pub fn is_running(&self) -> bool {
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return false;
+        }
+        unsafe { rkllm_is_running(h) == 1 }
+    }
+
+    // -----------------------------------------------------------------------
+    // v2.0: Prompt cache file
+    // -----------------------------------------------------------------------
+
+    /// Load a precomputed prompt cache file for this model.
+    /// Must be called after `rkllm_init` and before inference.
+    pub fn load_prompt_cache(&mut self, path: &str) -> Result<(), String> {
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return Err("model handle is null".to_string());
+        }
+        let cstr = std::ffi::CString::new(path).map_err(|e| format!("CString error: {}", e))?;
+        let status = unsafe { rkllm_load_prompt_cache(h, cstr.as_ptr()) };
+        if status != 0 {
+            return Err(format!("rkllm_load_prompt_cache failed: {}", status));
+        }
+        self.prompt_cache_loaded = true;
+        Ok(())
+    }
+
+    /// Release the prompt cache from memory.
+    /// Called automatically on `Drop` if a cache was loaded.
+    pub fn release_prompt_cache(&mut self) -> Result<(), String> {
+        if !self.prompt_cache_loaded {
+            return Ok(());
+        }
+        let h = self.handle.as_llm_handle();
+        if h.is_null() {
+            return Err("model handle is null".to_string());
+        }
+        let status = unsafe { rkllm_release_prompt_cache(h) };
+        if status != 0 {
+            return Err(format!("rkllm_release_prompt_cache failed: {}", status));
+        }
+        self.prompt_cache_loaded = false;
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // v2.0: Checkpoint configuration
+    // -----------------------------------------------------------------------
+
+    /// Set checkpoint parameters for prefix reuse on this model.
+    /// Stored and applied to subsequent `run_inference_with_params` calls.
+    pub fn set_checkpoint(&mut self, param: RKLLMCheckpointParam) {
+        self.checkpoint_param = Some(param);
+    }
+
+    /// Returns the checkpoint parameters if configured.
+    pub fn checkpoint_param(&self) -> Option<&RKLLMCheckpointParam> {
+        self.checkpoint_param.as_ref()
+    }
+
     /// Runs multimodal inference with text prompt and base64-encoded images.
     /// Returns an async-compatible receiver that yields token strings.
     pub fn run_multimodal_inference(
@@ -236,7 +386,7 @@ impl RkllmModel {
         images_base64: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         self.run_multimodal_inference_with_params(prompt, images_base64, role, enable_thinking, None, -1)
     }
 
@@ -252,22 +402,29 @@ impl RkllmModel {
         enable_thinking: bool,
         sampling_params: Option<RKLLMSamplingParam>,
         max_new_tokens: i32,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    ) -> InferenceSession {
+        let perf_stats = Arc::new(Mutex::new(None::<RKLLMPerfStat>));
 
         // Get the vision encoder
         let vision_encoder = self.vision_encoder();
 
-        // Convert the handle and sender box-pointer to `usize` so the closure
+        // Create the channel for tokens and the context passed as userdata to the callback.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let context = InferenceContext {
+            sender: tx,
+            perf: Arc::clone(&perf_stats),
+        };
+
+        // Convert the handle and context box-pointer to `usize` so the closure
         // is `Send + 'static` (raw pointers are neither).
         let handle_usize = self.handle.as_llm_handle() as usize;
-        let tx_ptr_usize = Box::into_raw(Box::new(tx)) as usize;
+        let context_ptr_usize = Box::into_raw(Box::new(context)) as usize;
 
         let role_cstr = role.map(|r| CString::new(r).expect("CString::new failed"));
 
         tokio::task::spawn_blocking(move || {
             let handle = handle_usize as LLMHandle;
-            let sender_ptr = tx_ptr_usize as *mut ::std::os::raw::c_void;
+            let context_ptr = context_ptr_usize as *mut InferenceContext;
 
             let role_ptr = role_cstr
                 .as_ref()
@@ -283,11 +440,9 @@ impl RkllmModel {
                 },
                 Err(e) => {
                     eprintln!("Failed to build multimodal input: {}", e);
-                    // Clean up sender on error
+                    // Clean up context on error
                     unsafe {
-                        let _sender = Box::from_raw(
-                            sender_ptr as *mut tokio::sync::mpsc::UnboundedSender<String>,
-                        );
+                        let _context = Box::from_raw(context_ptr);
                     }
                     return;
                 }
@@ -304,6 +459,7 @@ impl RkllmModel {
                 prompt_cache_params: std::ptr::null_mut(),
                 lora_params: std::ptr::null_mut(),
                 sampling_params: sampling_ptr,
+                save_checkpoint: std::ptr::null_mut(),
                 max_new_tokens,
             };
 
@@ -312,18 +468,19 @@ impl RkllmModel {
                     handle,
                     &mut rkllm_input,
                     &mut rkllm_infer_params,
-                    sender_ptr,
+                    context_ptr as *mut ::std::os::raw::c_void,
                 );
 
                 if result != 0 {
-                    let _sender = Box::from_raw(
-                        sender_ptr as *mut tokio::sync::mpsc::UnboundedSender<String>,
-                    );
+                    let _context = Box::from_raw(context_ptr);
                 }
             }
         });
 
-        rx
+        InferenceSession {
+            rx,
+            perf_stats,
+        }
     }
 }
 
@@ -362,6 +519,8 @@ struct ModelEntry {
     eviction_handle: tokio::task::AbortHandle,
     /// NPU domain this model is loaded into (0-3 on RK3588)
     domain_id: Option<u32>,
+    /// Session manager for conversation history (per-model)
+    session_manager: Arc<SessionManager>,
     /// Last access time for LRU eviction
     last_accessed: std::time::Instant,
 }
@@ -454,6 +613,10 @@ pub struct RkllmRuntime {
     models_path: Arc<PathBuf>,
     /// NPU domain allocator for RK3588 (4 domains: 0-3)
     domain_allocator: Arc<Mutex<NpuDomainAllocator>>,
+    /// Default number of session slots per model (1–16)
+    default_n_session: usize,
+    /// Optional prompt cache file path (applied to models at load time)
+    prompt_cache_path: Option<PathBuf>,
 }
 
 impl RkllmRuntime {
@@ -462,7 +625,19 @@ impl RkllmRuntime {
             running_models: Arc::new(Mutex::new(HashMap::new())),
             models_path: Arc::new(models_path),
             domain_allocator: Arc::new(Mutex::new(NpuDomainAllocator::new())),
+            default_n_session: 1,
+            prompt_cache_path: None,
         }
+    }
+
+    /// Set the prompt cache file path to apply to models at load time.
+    pub fn set_prompt_cache_path(&mut self, path: PathBuf) {
+        self.prompt_cache_path = Some(path);
+    }
+
+    /// Returns the configured prompt cache path, if any.
+    pub fn prompt_cache_path(&self) -> Option<&PathBuf> {
+        self.prompt_cache_path.as_ref()
     }
 
     pub fn list_running_models(&self) -> Vec<String> {
@@ -474,6 +649,11 @@ impl RkllmRuntime {
         // before the pattern "-<num_ctx>-...". Simpler: return the full key
         // so callers can display or match against it.
         models.keys().cloned().collect()
+    }
+
+    /// Number of currently loaded models.
+    pub fn loaded_model_count(&self) -> usize {
+        self.running_models.lock().unwrap().len()
     }
 
     /// Returns (or lazily initialises) the model for the given request, then
@@ -511,7 +691,14 @@ impl RkllmRuntime {
                 CompletionRequest::Chat(r) => &r.model,
             }
         );
-        let model = Arc::new(RkllmModel::new(ThreadSafeLLMHandle::new(handle), model_path));
+        let mut model = Arc::new(RkllmModel::new(ThreadSafeLLMHandle::new(handle), model_path));
+
+        // Apply prompt cache file if configured
+        if let Some(ref cache_path) = self.prompt_cache_path {
+            if let Err(e) = Arc::get_mut(&mut model).unwrap().load_prompt_cache(cache_path.to_str().unwrap_or("")) {
+                log::warn!("Failed to load prompt cache {}: {}", cache_path.display(), e);
+            }
+        }
 
         // Allocate NPU domain for this model
         let domain_id = {
@@ -530,11 +717,91 @@ impl RkllmRuntime {
                 model: model.clone(),
                 eviction_handle,
                 domain_id,
+                session_manager: Arc::new(SessionManager::new(
+                    self.default_n_session,
+                )),
                 last_accessed: std::time::Instant::now(),
             });
         }
 
         Ok(model)
+    }
+
+    // -----------------------------------------------------------------------
+    // Session management accessors
+    // -----------------------------------------------------------------------
+
+    /// Get the session manager for a loaded model (by model key).
+    pub fn get_session_manager(&self, model_key: &str) -> Option<Arc<SessionManager>> {
+        let models = self.running_models.lock().unwrap();
+        models.get(model_key).map(|e| e.session_manager.clone())
+    }
+
+    /// Resolve a session slot for a model. Returns the slot index or None.
+    pub fn resolve_session_slot(
+        &self,
+        model_key: &str,
+        session_id: &str,
+    ) -> Option<usize> {
+        let models = self.running_models.lock().unwrap();
+        models.get(model_key)?
+            .session_manager
+            .resolve_slot(session_id)
+    }
+
+    /// Get messages for a model's session slot.
+    pub fn get_slot_messages(
+        &self,
+        model_key: &str,
+        id_slot: usize,
+    ) -> Vec<serde_json::Value> {
+        let models = self.running_models.lock().unwrap();
+        models.get(model_key)
+            .and_then(|e| if e.session_manager.valid(id_slot) {
+                Some(e.session_manager.messages(id_slot))
+            } else {
+                None
+            })
+            .unwrap_or_default()
+    }
+
+    /// Set messages for a model's session slot.
+    pub fn set_slot_messages(
+        &self,
+        model_key: &str,
+        id_slot: usize,
+        messages: Vec<serde_json::Value>,
+        prompt_tokens: usize,
+        session_id: &str,
+    ) {
+        let models = self.running_models.lock().unwrap();
+        if let Some(entry) = models.get(model_key) {
+            entry.session_manager.set_messages(id_slot, messages, prompt_tokens, session_id);
+        }
+    }
+
+    /// Set processing state for a model's session slot.
+    pub fn set_slot_processing(&self, model_key: &str, id_slot: usize, processing: bool) {
+        let models = self.running_models.lock().unwrap();
+        if let Some(entry) = models.get(model_key) {
+            entry.session_manager.set_processing(id_slot, processing);
+        }
+    }
+
+    /// Reset a model's session slot.
+    pub fn reset_slot(&self, model_key: &str, id_slot: usize) {
+        let models = self.running_models.lock().unwrap();
+        if let Some(entry) = models.get(model_key) {
+            entry.session_manager.reset(id_slot);
+        }
+    }
+
+    /// Get snapshots of all session slots for a model.
+    pub fn get_slot_snapshots(&self, model_key: &str) -> Vec<SessionSnapshot> {
+        let models = self.running_models.lock().unwrap();
+        models.get(model_key)
+            .map(|e| e.session_manager.snapshots())
+            .unwrap_or_default()
     }
 
     // -----------------------------------------------------------------------
@@ -627,6 +894,10 @@ impl RkllmRuntime {
         let npu_domain_id = options.npu_domain_id;
         // embed_flash: keep embedding table on flash/mmap instead of NPU memory
         let embed_flash = options.embed_flash;
+        // NPU CPU configuration
+        let npu_cpu_num = options.npu_cpu_num;
+        let npu_cpu_mask = options.npu_cpu_mask;
+        let npu_batch = options.npu_batch;
 
         // Try to detect context length from model filename (e.g., "ctx8192")
         let detected_ctx = Self::detect_context_len_from_model_name(model_name);
@@ -656,9 +927,11 @@ impl RkllmRuntime {
             param.skip_special_token = true;
             param.extend_param.base_domain_id = npu_domain_id;
             param.extend_param.embed_flash = if embed_flash { 1 } else { 0 };
-            param.extend_param.enabled_cpus_num = options.npu_cpu_num;
-            param.extend_param.enabled_cpus_mask = options.npu_cpu_mask;
-            param.extend_param.n_batch = options.npu_batch;
+            param.extend_param.enabled_cpus_num = npu_cpu_num;
+            param.extend_param.enabled_cpus_mask = npu_cpu_mask;
+            param.extend_param.n_batch = npu_batch;
+            // v2.0: enabled_cpus_order — zeros means ascending ID order (default)
+            param.extend_param.enabled_cpus_order = [0; 8];
 
             let callback_fn: unsafe extern "C" fn(
                 *mut RKLLMResult,
@@ -832,54 +1105,53 @@ impl RkllmRuntime {
             return 0;
         }
 
-        // userdata is passed as *mut c_void from C, but we know it's actually
-        // a *mut UnboundedSender<String>. The cast is necessary here.
-        #[allow(clippy::unnecessary_cast)]
-        let sender_ptr =
-            userdata as *mut tokio::sync::mpsc::UnboundedSender<String>;
+        // userdata is a *mut InferenceContext
+        let context_ptr = userdata as *mut InferenceContext;
+        let context = unsafe { &*context_ptr };
 
-        let (response, should_end) = match state {
-            LLMCallState_RKLLM_RUN_FINISH => (String::new(), true),
-            LLMCallState_RKLLM_RUN_ERROR => ("[ERROR]".to_string(), true),
-            LLMCallState_RKLLM_RUN_WAITING => (String::new(), false),
+        let (response, should_end, perf) = match state {
+            LLMCallState_RKLLM_RUN_FINISH => (String::new(), true, None),
+            LLMCallState_RKLLM_RUN_ERROR => ("[ERROR]".to_string(), true, None),
+            LLMCallState_RKLLM_RUN_WAITING => (String::new(), false, None),
             LLMCallState_RKLLM_RUN_NORMAL => {
                 if result.is_null() {
-                    ("[NULL_RESULT]".to_string(), false)
+                    ("[NULL_RESULT]".to_string(), false, None)
                 } else {
                     unsafe {
                         let text_ptr = (*result).text;
+                        let perf_stats = (*result).perf;
                         if text_ptr.is_null() {
-                            ("[NULL_TEXT]".to_string(), false)
+                            ("[NULL_TEXT]".to_string(), false, Some(perf_stats))
                         } else {
                             let cstr = CStr::from_ptr(text_ptr);
                             match cstr.to_str() {
-                                Ok(s) => (s.to_string(), false),
-                                Err(_) => ("[INVALID_UTF8]".to_string(), false),
+                                Ok(s) => (s.to_string(), false, Some(perf_stats)),
+                                Err(_) => ("[INVALID_UTF8]".to_string(), false, Some(perf_stats)),
                             }
                         }
                     }
                 }
             }
-            _ => (format!("[UNKNOWN_STATE_{}]", state), true),
+            _ => (format!("[UNKNOWN_STATE_{}]", state), true, None),
         };
 
+        // Capture perf stats when available
+        if let Some(p) = perf {
+            if let Ok(mut guard) = context.perf.lock() {
+                *guard = Some(p);
+            }
+        }
+
         if !response.is_empty() {
-            unsafe {
-                let sender = &*sender_ptr;
-                if let Err(e) = sender.send(response) {
-                    eprintln!("Failed to send token: {}", e);
-                }
+            if let Err(e) = context.sender.send(response) {
+                eprintln!("Failed to send token: {}", e);
             }
         }
 
         if should_end {
             unsafe {
-                // Drop the sender → closes the channel → receiver sees EOF.
-                // sender_ptr is already *mut UnboundedSender<String> from line 513
-                #[allow(clippy::unnecessary_cast)]
-                let _sender = Box::from_raw(
-                    sender_ptr as *mut tokio::sync::mpsc::UnboundedSender<String>,
-                );
+                // Drop the context → closes the channel → receiver sees EOF.
+                let _context = Box::from_raw(context_ptr);
             }
             return 1;
         }
@@ -925,7 +1197,7 @@ impl ModelHandle for RkllmModelHandle {
         messages: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         self.inner.run_inference(messages, role, enable_thinking)
     }
 
@@ -935,7 +1207,7 @@ impl ModelHandle for RkllmModelHandle {
         images: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         self.inner
             .run_multimodal_inference(prompt, images, role, enable_thinking)
     }

@@ -211,6 +211,8 @@ pub fn build_multimodal_input(
             role: std::ptr::null(),
             enable_thinking: false,
             input_type: rkllm_api_sys::RKLLMInputType_RKLLM_INPUT_PROMPT,
+            position_ids: std::ptr::null(),
+            n_position_ids: 0,
             __bindgen_anon_1: rkllm_api_sys::RKLLMInput__bindgen_ty_1 {
                 prompt_input: c_prompt.into_raw(),
             },
@@ -234,6 +236,8 @@ pub fn build_multimodal_input(
         role: std::ptr::null(),
         enable_thinking: false,
         input_type: RKLLMInputType_RKLLM_INPUT_MULTIMODAL,
+        position_ids: std::ptr::null(),
+        n_position_ids: 0,
         __bindgen_anon_1: rkllm_api_sys::RKLLMInput__bindgen_ty_1 {
             multimodal_input: RKLLMMultiModalInput {
                 prompt: c_prompt.into_raw(),

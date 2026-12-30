@@ -83,13 +83,14 @@ pub async fn generate_completion(
         -1
     };
 
-    let rx = model.run_inference_with_params(
+    let session = model.run_inference_with_params(
         vec![prompt.clone()],
         Some("user".to_string()),
         false,
         Some(sampling),
         max_new_tokens,
     );
+    let rx = session.rx;
     log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);
     let model_name = request.model.clone();
     let stream_mode = request.stream;

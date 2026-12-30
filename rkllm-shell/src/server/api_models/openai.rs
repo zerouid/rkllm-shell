@@ -144,6 +144,38 @@ pub struct OpenAiChatRequest {
     /// Number of input samples processed concurrently in one forward pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npu_batch: Option<u8>,
+    /// Request structured output via JSON Schema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_format: Option<OpenAiResponseFormat>,
+    /// Shorthand for response_format JSON schema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub json_schema: Option<serde_json::Value>,
+    /// Limit to at most one tool call per turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel_tool_calls: Option<bool>,
+}
+
+/// Response format for structured output.
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+#[serde(untagged)]
+pub enum OpenAiResponseFormat {
+    Text { #[serde(rename = "type")] r#type: String },
+    JsonObject { #[serde(rename = "type")] r#type: String },
+    JsonSchema {
+        #[serde(rename = "type")]
+        r#type: String,
+        json_schema: OpenAiJsonSchema,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiJsonSchema {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub schema: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]

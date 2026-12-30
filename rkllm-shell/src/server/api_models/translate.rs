@@ -241,6 +241,9 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
             npu_cpu_num: Some(req.options.npu_cpu_num),
             npu_cpu_mask: Some(req.options.npu_cpu_mask),
             npu_batch: Some(req.options.npu_batch),
+            response_format: None,
+            json_schema: None,
+            parallel_tool_calls: None,
         }
     }
 }

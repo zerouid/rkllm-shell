@@ -230,11 +230,11 @@ impl CompletionModel for RkllmCompletionModel {
             // Convert rig CompletionRequest to prompt - use chat_history directly
             let prompt = model.messages_to_prompt(request.chat_history.into_iter().collect());
 
-            let receiver = model_handle.run_inference(vec![prompt], None, false);
+            let session = model_handle.run_inference(vec![prompt], None, false);
 
             // Collect all tokens
             let mut full_response = String::new();
-            let mut receiver = receiver;
+            let mut receiver = session.rx;
             while let Some(token) = receiver.recv().await {
                 full_response.push_str(&token);
             }
@@ -264,8 +264,8 @@ impl CompletionModel for RkllmCompletionModel {
             // Convert rig CompletionRequest to prompt
             let prompt = model.messages_to_prompt(request.chat_history.into_iter().collect());
 
-            let receiver = model_handle.run_inference(vec![prompt], None, false);
-            let stream = UnboundedReceiverStream::new(receiver)
+            let session = model_handle.run_inference(vec![prompt], None, false);
+            let stream = UnboundedReceiverStream::new(session.rx)
                 .map(|token| Ok(RawStreamingChoice::Message(token)));
 
             let streaming_response = StreamingCompletionResponse::stream(Box::pin(stream));
