@@ -1,9 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["rkllm-api-sys", "rkllm-shell"]
+members = ["rkllm-api-sys", "rknn-api-sys", "rkllm-shell"]
 
 [workspace.dependencies]
 rkllm-api-sys = { version = "0.1.0", path = "./rkllm-api-sys" }
+rknn-api-sys = { version = "0.1.0", path = "./rknn-api-sys" }
 reqwest = { version = "0.12.18", features = ["blocking", "json"] }
 anyhow = "1.0.98"
 hf-hub = "0.3"

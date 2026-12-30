@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 rkllm-api-sys = { workspace = true }
+rknn-api-sys = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }

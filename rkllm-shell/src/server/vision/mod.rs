@@ -6,6 +6,13 @@
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use image::DynamicImage;
+use rknn_api_sys::*;
+use std::ffi::CString;
+use std::os::raw::c_void;
+use std::ptr;
+
+// Re-export rknn types for convenience
+pub use rknn_api_sys::*;
 
 // ---------------------------------------------------------------------------
 // Image Processing Utilities
@@ -132,6 +139,7 @@ pub struct VisionEncoderConfig {
     pub input_size: (u32, u32),
     pub embed_dim: usize,
     pub num_image_tokens: usize,
+    pub core_mask: u32,
 }
 
 impl Default for VisionEncoderConfig {
@@ -141,6 +149,7 @@ impl Default for VisionEncoderConfig {
             input_size: (224, 224),
             embed_dim: 1024,
             num_image_tokens: 256,
+            core_mask: 0, // Auto
         }
     }
 }
@@ -189,6 +198,246 @@ impl VisionEncoder for StubVisionEncoder {
         }
 
         Ok(embeddings)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RKNN Vision Encoder
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// RKNN Vision Encoder
+// ---------------------------------------------------------------------------
+
+use std::sync::{Arc, Mutex};
+
+/// Real RKNN-based vision encoder using Rockchip NPU
+pub struct RknnVisionEncoder {
+    ctx: Arc<Mutex<rknn_context>>,
+    config: VisionEncoderConfig,
+    input_attrs: Vec<rknn_tensor_attr>,
+    output_attrs: Vec<rknn_tensor_attr>,
+    input_mem: Vec<*mut rknn_tensor_mem>,
+    output_mem: Vec<*mut rknn_tensor_mem>,
+}
+
+// We need to implement Send and Sync for RknnVisionEncoder
+// The rknn_context is u64 (Send + Sync), and the mutex protects access
+// The raw pointers are only accessed through the mutex, so it's safe
+unsafe impl Send for RknnVisionEncoder {}
+unsafe impl Sync for RknnVisionEncoder {}
+
+impl RknnVisionEncoder {
+    /// Create a new RKNN vision encoder from a model file
+    pub fn new(config: VisionEncoderConfig) -> Result<Self> {
+        // Read model file
+        let model_data = std::fs::read(&config.model_path)
+            .with_context(|| format!("Failed to read model file: {}", config.model_path))?;
+
+        let mut ctx: rknn_context = 0;
+        let mut extend: rknn_init_extend = unsafe { std::mem::zeroed() };
+
+        let ret = unsafe {
+            rknn_init(&mut ctx, model_data.as_ptr() as *mut c_void, model_data.len() as u32, 0, &mut extend)
+        };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to init RKNN context: {}", ret));
+        }
+
+        // Set core mask if specified
+        if config.core_mask != 0 {
+            let ret = unsafe { rknn_set_core_mask(ctx, config.core_mask) };
+            if ret != 0 {
+                return Err(anyhow::anyhow!("Failed to set core mask: {}", ret));
+            }
+        }
+
+        // Query input/output attributes
+        let mut io_num: rknn_input_output_num = unsafe { std::mem::zeroed() };
+        let ret = unsafe { rknn_query(ctx, _rknn_query_cmd_RKNN_QUERY_IN_OUT_NUM, &mut io_num as *mut _ as *mut c_void, std::mem::size_of::<rknn_input_output_num>() as u32) };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to query IO num: {}", ret));
+        }
+
+        let mut input_attrs = Vec::with_capacity(io_num.n_input as usize);
+        let mut output_attrs = Vec::with_capacity(io_num.n_output as usize);
+
+        for i in 0..io_num.n_input as usize {
+            let mut attr: rknn_tensor_attr = unsafe { std::mem::zeroed() };
+            attr.index = i as u32;
+            let ret = unsafe { rknn_query(ctx, _rknn_query_cmd_RKNN_QUERY_INPUT_ATTR, &mut attr as *mut _ as *mut c_void, std::mem::size_of::<rknn_tensor_attr>() as u32) };
+            if ret != 0 {
+                return Err(anyhow::anyhow!("Failed to query input attr {}: {}", i, ret));
+            }
+            input_attrs.push(attr);
+        }
+
+        for i in 0..io_num.n_output as usize {
+            let mut attr: rknn_tensor_attr = unsafe { std::mem::zeroed() };
+            attr.index = i as u32;
+            let ret = unsafe { rknn_query(ctx, _rknn_query_cmd_RKNN_QUERY_OUTPUT_ATTR, &mut attr as *mut _ as *mut c_void, std::mem::size_of::<rknn_tensor_attr>() as u32) };
+            if ret != 0 {
+                return Err(anyhow::anyhow!("Failed to query output attr {}: {}", i, ret));
+            }
+            output_attrs.push(attr);
+        }
+
+        // Allocate input/output memory
+        let mut input_mem = Vec::new();
+        let mut output_mem = Vec::new();
+
+        for attr in &input_attrs {
+            let size: u32 = attr.dims.iter().take(attr.n_dims as usize).map(|&d| d as u32).product::<u32>() * size_of_type(attr.type_) as u32;
+            let mem = unsafe { rknn_create_mem(ctx, size) };
+            if mem.is_null() {
+                return Err(anyhow::anyhow!("Failed to create input mem"));
+            }
+            input_mem.push(mem);
+        }
+
+        for attr in &output_attrs {
+            let size: u32 = attr.dims.iter().take(attr.n_dims as usize).map(|&d| d as u32).product::<u32>() * size_of_type(attr.type_) as u32;
+            let mem = unsafe { rknn_create_mem(ctx, size) };
+            if mem.is_null() {
+                return Err(anyhow::anyhow!("Failed to create output mem"));
+            }
+            output_mem.push(mem);
+        }
+
+        Ok(Self {
+            ctx: Arc::new(Mutex::new(ctx)),
+            config,
+            input_attrs,
+            output_attrs,
+            input_mem,
+            output_mem,
+        })
+    }
+
+    /// Get the RKNN context (for advanced usage)
+    pub fn context(&self) -> Arc<Mutex<rknn_context>> {
+        self.ctx.clone()
+    }
+}
+
+impl Drop for RknnVisionEncoder {
+    fn drop(&mut self) {
+        // Release memory
+        let ctx = self.ctx.lock().unwrap();
+        for mem in &self.input_mem {
+            unsafe { rknn_destroy_mem(*ctx, *mem) };
+        }
+        for mem in &self.output_mem {
+            unsafe { rknn_destroy_mem(*ctx, *mem) };
+        }
+        // Destroy context
+        unsafe { rknn_destroy(*ctx) };
+    }
+}
+
+impl VisionEncoder for RknnVisionEncoder {
+    fn input_size(&self) -> (u32, u32) {
+        self.config.input_size
+    }
+
+    fn embed_dim(&self) -> usize {
+        self.config.embed_dim
+    }
+
+    fn num_image_tokens(&self) -> usize {
+        self.config.num_image_tokens
+    }
+
+    fn encode(&self, images: &[Vec<f32>]) -> Result<Vec<f32>> {
+        // Prepare inputs
+        let n_images = images.len();
+        let total_input_size = n_images * self.config.num_image_tokens * self.config.embed_dim;
+        
+        // Flatten all images into a single input tensor
+        let mut flat_input = Vec::with_capacity(total_input_size);
+        for img in images {
+            flat_input.extend_from_slice(img);
+        }
+
+        // Lock the context for the entire inference
+        let ctx = self.ctx.lock().unwrap();
+
+        // Copy input data to RKNN memory
+        unsafe {
+            let input_mem = self.input_mem[0];
+            let input_ptr = (*input_mem).virt_addr as *mut f32;
+            if input_ptr.is_null() {
+                return Err(anyhow::anyhow!("Failed to get input memory pointer"));
+            }
+            std::ptr::copy_nonoverlapping(flat_input.as_ptr(), input_ptr, total_input_size);
+        }
+
+        // Sync input memory to device
+        let ret = unsafe { rknn_mem_sync(*ctx, self.input_mem[0], _rknn_mem_sync_mode_RKNN_MEMORY_SYNC_TO_DEVICE) };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to sync input memory: {}", ret));
+        }
+
+        // Set inputs
+        let mut inputs = vec![unsafe { std::mem::zeroed::<rknn_input>() }; 1];
+        inputs[0].index = 0;
+        inputs[0].buf = unsafe { (*self.input_mem[0]).virt_addr };
+        inputs[0].size = (total_input_size * std::mem::size_of::<f32>()) as u32;
+        inputs[0].pass_through = 0;
+        inputs[0].type_ = _rknn_tensor_type_RKNN_TENSOR_FLOAT32;
+        inputs[0].fmt = _rknn_tensor_format_RKNN_TENSOR_NCHW;
+
+        let ret = unsafe { rknn_inputs_set(*ctx, 1, inputs.as_mut_ptr()) };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to set inputs: {}", ret));
+        }
+
+        // Run inference
+        let mut run_extend = unsafe { std::mem::zeroed::<rknn_run_extend>() };
+        let ret = unsafe { rknn_run(*ctx, &mut run_extend) };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to run inference: {}", ret));
+        }
+
+        // Get outputs
+        let mut outputs = vec![unsafe { std::mem::zeroed::<rknn_output>() }; 1];
+        outputs[0].want_float = 1;
+        outputs[0].index = 0;
+        outputs[0].buf = unsafe { (*self.output_mem[0]).virt_addr };
+        outputs[0].size = (self.config.num_image_tokens * self.config.embed_dim * std::mem::size_of::<f32>()) as u32;
+        outputs[0].is_prealloc = 1;
+
+        let mut output_extend = unsafe { std::mem::zeroed::<rknn_output_extend>() };
+        let ret = unsafe { rknn_outputs_get(*ctx, 1, outputs.as_mut_ptr(), &mut output_extend) };
+        if ret != 0 {
+            return Err(anyhow::anyhow!("Failed to get outputs: {}", ret));
+        }
+
+        // Copy output data
+        let output_ptr = outputs[0].buf as *const f32;
+        let output_size = self.config.num_image_tokens * self.config.embed_dim;
+        let mut output = Vec::with_capacity(output_size);
+        unsafe {
+            output.extend_from_slice(std::slice::from_raw_parts(output_ptr, output_size));
+        }
+
+        // Release outputs
+        unsafe { rknn_outputs_release(*ctx, 1, outputs.as_mut_ptr()) };
+
+        Ok(output)
+    }
+}
+
+// Helper function to get size of RKNN tensor type
+fn size_of_type(t: rknn_tensor_type) -> usize {
+    match t {
+        RKNN_TENSOR_FLOAT32 => 4,
+        RKNN_TENSOR_FLOAT16 => 2,
+        RKNN_TENSOR_INT8 => 1,
+        RKNN_TENSOR_UINT8 => 1,
+        RKNN_TENSOR_INT16 => 2,
+        RKNN_TENSOR_INT32 => 4,
+        _ => 4,
     }
 }
 
