@@ -6,6 +6,7 @@ pub mod chat_template;
 pub mod rkllm_runtime;
 pub mod session_manager;
 pub mod structured;
+pub mod realtime;
 mod defaults;
 mod vision;
 pub mod runtime_trait;
@@ -44,6 +45,7 @@ use tokio::{sync::oneshot, time::sleep};
 use crate::config::Config;
 use crate::error::Result;
 use crate::server::api_models::*;
+use crate::server::realtime::realtime_routes;
 use crate::server::rig_provider::RkllmClient;
 use utoipa::OpenApi;
 
@@ -106,7 +108,7 @@ impl DigestCache {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub runtime: RkllmRuntime,
+    pub runtime: Arc<RkllmRuntime>,
     pub config: Arc<Config>,
     pub digest_cache: DigestCache,
     pub rig_client: RkllmClient,
@@ -459,7 +461,7 @@ pub async fn run_server(
     let runtime_arc = Arc::new(runtime);
     let rig_client = RkllmClient::new(runtime_arc.clone());
     let state = AppState { 
-        runtime: (*runtime_arc).clone(), 
+        runtime: runtime_arc, 
         config,
         digest_cache: DigestCache::default(),
         rig_client,
@@ -503,6 +505,8 @@ pub async fn run_server(
         // v2.0-aligned endpoints
         .route("/props", get(props_handler))
         .route("/v1/health", get(health_handler))
+        // Realtime WebSocket
+        .merge(realtime_routes())
         .with_state(state)
         .route("/healthz", get(|| async { "OK" }))
         .merge(
