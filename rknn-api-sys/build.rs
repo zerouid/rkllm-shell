@@ -10,7 +10,7 @@ struct FileDownLoad {
     dst: &'static str,
 }
 
-const DOWNLOAD_BASE_URL: &str = "https://raw.githubusercontent.com/airockchip/rknn-llm/release-v2.0.0/examples/3rdparty/rknn/Linux/librknn_api/";
+const DOWNLOAD_BASE_URL: &str = "https://raw.githubusercontent.com/airockchip/rknn-toolkit2/master/rknpu2/runtime/Linux/librknn_api/";
 const LIBS: [FileDownLoad; 1] = [FileDownLoad {
     src: "aarch64/librknnrt.so",
     dst: "vendor/lib/aarch64/librknnrt.so",
