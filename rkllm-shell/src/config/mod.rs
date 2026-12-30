@@ -19,6 +19,13 @@ pub struct Config {
     pub static_dir: String,
     pub prompt_cache_path: Option<PathBuf>,
     pub max_context_len: Option<i32>,
+    // System One configuration
+    pub pointer_head_path: Option<PathBuf>,
+    pub temperature_path: Option<PathBuf>,
+    pub tokenizer_dir: Option<PathBuf>,
+    pub systemone_enabled: bool,
+    pub systemone_preload: bool,
+    pub debug_api: bool,
 
     #[serde(skip)]
     pub dir: PathBuf,
@@ -32,6 +39,12 @@ impl Default for Config {
             static_dir: "/usr/share/rkllm-shell/hollama".into(),
             prompt_cache_path: None,
             max_context_len: Some(4096),
+            pointer_head_path: None,
+            temperature_path: None,
+            tokenizer_dir: None,
+            systemone_enabled: true,
+            systemone_preload: false,
+            debug_api: false,
             dir: PathBuf::from("."),
         }
     }
