@@ -7,6 +7,7 @@ pub mod rkllm_runtime;
 pub mod session_manager;
 pub mod structured;
 pub mod realtime;
+pub mod systemone;
 mod defaults;
 mod vision;
 pub mod runtime_trait;
@@ -47,6 +48,7 @@ use crate::error::Result;
 use crate::server::api_models::*;
 use crate::server::realtime::realtime_routes;
 use crate::server::rig_provider::RkllmClient;
+use crate::server::systemone::systemone_routes;
 use utoipa::OpenApi;
 
 
@@ -507,6 +509,8 @@ pub async fn run_server(
         .route("/v1/health", get(health_handler))
         // Realtime WebSocket
         .merge(realtime_routes())
+        // System One endpoints
+        .merge(systemone_routes())
         .with_state(state)
         .route("/healthz", get(|| async { "OK" }))
         .merge(
