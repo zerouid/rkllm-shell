@@ -207,8 +207,8 @@ mod integration_tests {
     async fn create_test_app_state() -> AppState {
         let config = Arc::new(test_config());
         let models_path = PathBuf::from("./mock_models");
-        let runtime = RkllmRuntime::new(models_path);
-        let rig_client = RkllmClient::new(Arc::new(runtime.clone()));
+        let runtime = Arc::new(RkllmRuntime::new(models_path));
+        let rig_client = RkllmClient::new(runtime.clone());
 
         AppState {
             runtime,

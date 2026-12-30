@@ -7,7 +7,9 @@ rkllm-api-sys = { version = "0.1.0", path = "./rkllm-api-sys" }
 reqwest = { version = "0.12.18", features = ["blocking", "json"] }
 anyhow = "1.0.98"
 hf-hub = "0.3"
-axum = "0.8.4"
+axum = { version = "0.8.4", features = ["ws"] }
+uuid = { version = "1.8", features = ["v4", "serde"] }
+lazy_static = "1.4"
 chrono = { version = "0.4.41", features = ["serde"] }
 clap = { version = "4.5.39", features = ["derive"] }
 config = "0.15.11"

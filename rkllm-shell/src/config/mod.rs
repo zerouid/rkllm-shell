@@ -18,6 +18,7 @@ pub struct Config {
     pub base_url: String,
     pub static_dir: String,
     pub prompt_cache_path: Option<PathBuf>,
+    pub max_context_len: Option<i32>,
 
     #[serde(skip)]
     pub dir: PathBuf,
@@ -30,6 +31,7 @@ impl Default for Config {
             base_url: "0.0.0.0:3000".into(),
             static_dir: "/usr/share/rkllm-shell/hollama".into(),
             prompt_cache_path: None,
+            max_context_len: Some(4096),
             dir: PathBuf::from("."),
         }
     }

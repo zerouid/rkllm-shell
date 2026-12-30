@@ -329,10 +329,8 @@ mod tests {
     async fn create_test_app_state() -> AppState {
         let config = Arc::new(test_config());
         let models_path = PathBuf::from("./mock_models");
-        let runtime = RkllmRuntime::new(models_path);
-        let rig_client = crate::server::rig_provider::RkllmClient::new(
-            std::sync::Arc::new(runtime.clone()),
-        );
+        let runtime = Arc::new(RkllmRuntime::new(models_path));
+        let rig_client = crate::server::rig_provider::RkllmClient::new(runtime.clone());
 
         AppState {
             runtime,
