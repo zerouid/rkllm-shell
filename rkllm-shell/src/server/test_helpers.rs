@@ -38,7 +38,8 @@ impl ChatRequestBuilder {
             content: content.into(),
             thunking: None,
             images: None,
-            tool_calls: None,
+                audio: None,
+                tool_calls: None,
         });
         self
     }

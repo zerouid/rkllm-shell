@@ -10,6 +10,7 @@ pub mod realtime;
 pub mod systemone;
 mod defaults;
 mod vision;
+pub mod audio;
 pub mod runtime_trait;
 mod mock_runtime;
 mod test_helpers;
@@ -114,6 +115,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub digest_cache: DigestCache,
     pub rig_client: RkllmClient,
+    pub audio_encoder: Option<Arc<crate::server::audio::RknnAudioEncoder>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -462,11 +464,31 @@ pub async fn run_server(
     }
     let runtime_arc = Arc::new(runtime);
     let rig_client = RkllmClient::new(runtime_arc.clone());
+
+    // Create audio encoder if model path is configured
+    let audio_encoder = config.audio_model_path.as_ref().and_then(|path| {
+        let config = crate::server::audio::AudioEncoderConfig {
+            model_path: path.to_string_lossy().to_string(),
+            backend: config.audio_backend.parse().unwrap_or(crate::server::audio::AudioBackend::Auto),
+            embed_dim: 1024,
+            num_audio_tokens: 256,
+            sample_rate: 16000,
+            core_mask: 0,
+            audio_start: config.audio_start.clone(),
+            audio_end: config.audio_end.clone(),
+            audio_content: config.audio_content.clone(),
+            asr_embed_path: config.asr_embed_path.clone(),
+            asr_mel_filter_path: config.asr_mel_filter_path.clone(),
+        };
+        crate::server::audio::RknnAudioEncoder::new(config).ok().map(Arc::new)
+    });
+
     let state = AppState { 
         runtime: runtime_arc, 
         config,
         digest_cache: DigestCache::default(),
         rig_client,
+        audio_encoder,
     };
 
     let openapi = ApiDoc::openapi();

@@ -54,6 +54,7 @@ mod tests {
                 content: "You are a helpful assistant".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -61,6 +62,7 @@ mod tests {
                 content: "Hello".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
         ];
@@ -86,6 +88,7 @@ mod tests {
                 content: "What is 2+2?".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -93,6 +96,7 @@ mod tests {
                 content: "4".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -100,6 +104,7 @@ mod tests {
                 content: "And 3+3?".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
         ];
@@ -120,6 +125,7 @@ mod tests {
                 content: "System instruction".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -127,6 +133,7 @@ mod tests {
                 content: "Hello".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
         ];
@@ -148,6 +155,7 @@ mod tests {
                 content: "You are a helpful assistant".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -155,6 +163,7 @@ mod tests {
                 content: "Hello".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
         ];
@@ -181,6 +190,7 @@ mod tests {
                 content: "What's the weather?".to_string(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             }],
             stream: false,
@@ -337,6 +347,7 @@ mod tests {
             config,
             digest_cache: crate::server::DigestCache::default(),
             rig_client,
+            audio_encoder: None,
         }
     }
 

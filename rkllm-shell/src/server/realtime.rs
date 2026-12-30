@@ -727,6 +727,8 @@ async fn handle_response_create(
             state.enable_thinking,
             Some(sampling_param),
             4096,
+            None,
+            0,
         );
 
         let mut full_text = String::new();
@@ -769,6 +771,8 @@ async fn handle_response_create(
             state.enable_thinking,
             Some(sampling_param),
             4096,
+            None,
+            0,
         );
 
         let mut full_text = String::new();

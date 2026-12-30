@@ -42,6 +42,7 @@ impl From<OpenAiChatRequest> for OllamaChatRequest {
                     content,
                     thunking: None,
                     images,
+                    audio: None,
                     tool_calls: m.tool_calls.map(|tc| {
                         tc.into_iter()
                             .map(|call| crate::server::api_models::ollama::OllamaToolCall {
@@ -106,6 +107,18 @@ pub fn extract_content_and_images(content: OpenAiContent) -> (String, Option<Vec
                             images.push(base64);
                         }
                     }
+                    OpenAiContentPart::InputAudio { input_audio } => {
+                        if let Some(data) = input_audio.data {
+                            let base64 = if data.starts_with("data:") {
+                                data.split(',').nth(1).unwrap_or("").to_string()
+                            } else {
+                                data
+                            };
+                            if !base64.is_empty() {
+                                images.push(base64);
+                            }
+                        }
+                    }
                 }
             }
             let combined_text = text_parts.join("\n");
@@ -114,6 +127,54 @@ pub fn extract_content_and_images(content: OpenAiContent) -> (String, Option<Vec
             } else {
                 (combined_text, Some(images))
             }
+        }
+    }
+}
+
+/// Extract text content, base64 images, and base64 audio from OpenAI content
+pub fn extract_content_and_images_audio(
+    content: OpenAiContent,
+) -> (String, Option<Vec<String>>, Option<Vec<String>>) {
+    match content {
+        OpenAiContent::Text(text) => (text, None, None),
+        OpenAiContent::Array(parts) => {
+            let mut text_parts = Vec::new();
+            let mut images = Vec::new();
+            let mut audio = Vec::new();
+            for part in parts {
+                match part {
+                    OpenAiContentPart::Text { text } => text_parts.push(text),
+                    OpenAiContentPart::ImageUrl { image_url } => {
+                        // Extract base64 from data URL or use as-is if it's already base64
+                        let base64 = if image_url.url.starts_with("data:") {
+                            // data:image/png;base64,xxx
+                            image_url.url.split(',').nth(1).unwrap_or("").to_string()
+                        } else {
+                            image_url.url
+                        };
+                        if !base64.is_empty() {
+                            images.push(base64);
+                        }
+                    }
+                    OpenAiContentPart::InputAudio { input_audio } => {
+                        if let Some(data) = input_audio.data {
+                            // Extract base64 from data URL or use as-is if it's already base64
+                            let base64 = if data.starts_with("data:") {
+                                data.split(',').nth(1).unwrap_or("").to_string()
+                            } else {
+                                data
+                            };
+                            if !base64.is_empty() {
+                                audio.push(base64);
+                            }
+                        }
+                    }
+                }
+            }
+            let combined_text = text_parts.join("\n");
+            let images = if images.is_empty() { None } else { Some(images) };
+            let audio = if audio.is_empty() { None } else { Some(audio) };
+            (combined_text, images, audio)
         }
     }
 }
