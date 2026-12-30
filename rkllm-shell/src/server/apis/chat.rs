@@ -15,12 +15,11 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use crate::server::{
     api_models::{
         ChatCompletionRequest, ChatCompletionRequestMessage, ChatCompletionResponse,
-        OpenAiChatChunk, OpenAiChatRequest, OpenAiChatResponse, OpenAiChoice, OpenAiDelta,
-        OpenAiMessage, OpenAiStreamChoice, OpenAiUsage, Role,
+        OpenAiChatChunk, OpenAiChatRequest, OpenAiChatResponse, OpenAiChoice, OpenAiContent,
+        OpenAiDelta, OpenAiMessage, OpenAiStreamChoice, OpenAiToolChoice, OpenAiUsage, Role,
     },
     api_models::ollama::OllamaToolCall,
     api_models::ollama::OllamaToolCallFunction,
-    api_models::openai::OpenAiContent,
     api_models::translate::extract_content_and_images,
     chat_template::ChatTemplate,
     model_config::{ModelConfig, ModelFamily, ToolCallingFormat},
@@ -243,7 +242,7 @@ pub async fn generate_chat_completion(
     };
 
     // Use multimodal inference if images are present
-    let rx = if images.is_empty() {
+    let session = if images.is_empty() {
         model.run_inference_with_params(
             vec![prompt],
             role.clone(),
@@ -261,6 +260,7 @@ pub async fn generate_chat_completion(
             max_new_tokens,
         )
     };
+    let rx = session.rx;
 
     if stream_mode {
         // Stream one JSON object per token.
@@ -448,16 +448,81 @@ pub async fn openai_chat_completions(
         None => String::new(),
     };
 
+    // Parse tool_choice from OpenAI request
+    let tool_choice = request.tool_choice.as_ref();
+    let mut tool_choice_required = false;
+    let mut required_tool_name = String::new();
+    let mut tools_enabled = !tools_json.is_empty();
+
+    if let Some(choice) = tool_choice {
+        match choice {
+            OpenAiToolChoice::String(s) => {
+                match s.as_str() {
+                    "none" => tools_enabled = false,
+                    "required" => {
+                        if tools_json.is_empty() {
+                            return Ok(crate::error::Error::Server(
+                                "tool_choice=required needs at least one tool".to_string(),
+                            )
+                            .into_response());
+                        }
+                        tool_choice_required = true;
+                    }
+                    "auto" => {}
+                    _ => {}
+                }
+            }
+            OpenAiToolChoice::Object(obj) => {
+                if tools_json.is_empty() {
+                    return Ok(crate::error::Error::Server(
+                        "tool_choice function object needs at least one tool".to_string(),
+                    )
+                    .into_response());
+                }
+                tool_choice_required = true;
+                required_tool_name = obj.function.name.clone();
+                // Verify the named tool exists
+                let tool_exists = internal.tools.as_ref().map_or(false, |t| {
+                    t.iter().any(|tool| tool.function.name == obj.function.name)
+                });
+                if !tool_exists {
+                    return Ok(crate::error::Error::Server(
+                        "tool_choice names an undefined function".to_string(),
+                    )
+                    .into_response());
+                }
+            }
+        }
+    }
+
+    // parallel_tool_calls
+    let parallel_tool_calls = request.parallel_tool_calls.unwrap_or(true);
+
     // Build enhanced system prompt with tools definition based on model family
-    let enhanced_system_prompt = if !tools_json.is_empty() {
+    let mut enhanced_system_prompt = if !tools_json.is_empty() && tools_enabled {
         build_tools_system_prompt(&tools_json, &system_prompt, tool_format)
     } else {
         system_prompt.clone()
     };
 
+    // Add tool_choice instructions
+    if tools_enabled && tool_choice_required {
+        if required_tool_name.is_empty() {
+            enhanced_system_prompt.push_str("\nYou must call one of the supplied tools now.");
+        } else {
+            enhanced_system_prompt.push_str(&format!(
+                "\nYou must call the supplied tool '{}' now.",
+                required_tool_name
+            ));
+        }
+    }
+    if tools_enabled && !parallel_tool_calls {
+        enhanced_system_prompt.push_str("\nCall at most one tool.");
+    }
+
     // Clone messages and update system message content with tools-enhanced prompt
     let mut modified_messages = internal.messages.clone();
-    if !tools_json.is_empty() {
+    if tools_enabled && !tools_json.is_empty() {
         if let Some(sys_msg) = modified_messages.iter_mut().find(|m| m.role == Role::System) {
             sys_msg.content = enhanced_system_prompt.clone();
         } else {
@@ -491,13 +556,14 @@ pub async fn openai_chat_completions(
         -1
     };
 
-    let rx = model.run_inference_with_params(
+    let session = model.run_inference_with_params(
         ollama_msgs,
         None,
         false,
         Some(sampling),
         max_new_tokens,
     );
+    let rx = session.rx;
     let model_name = request.model.clone();
     let stream_mode = request.stream;
     let completion_id = format!("chatcmpl-{}", uuid_simple());
@@ -559,25 +625,110 @@ pub async fn openai_chat_completions(
             response_text.push_str(&token);
         }
 
-        // Extract tool calls from the generated text (if any).
-        let (content, tool_calls) = if let Some(calls) = extract_tool_calls(&response_text) {
-            let openai_calls: Vec<crate::server::api_models::openai::OpenAiToolCall> = calls
-                .into_iter()
-                .map(|call| crate::server::api_models::openai::OpenAiToolCall {
-                    id: call.id,
-                    r#type: call.r#type,
-                    function: crate::server::api_models::openai::OpenAiToolCallFunction {
-                        name: call.function.name,
-                        arguments: call.function.arguments,
-                    },
+        // Handle structured output (response_format / json_schema)
+        let schema_requested = request.response_format.is_some() || request.json_schema.is_some();
+        let schema = request
+            .json_schema
+            .clone()
+            .or_else(|| {
+                request.response_format.as_ref().and_then(|rf| match rf {
+                    crate::server::api_models::openai::OpenAiResponseFormat::JsonSchema { json_schema, .. } => {
+                        Some(json_schema.schema.clone())
+                    }
+                    _ => None,
                 })
-                .collect();
-            (String::new(), Some(openai_calls))
-        } else {
-            (response_text, None)
-        };
+            });
+
+        let (content, tool_calls, finish_reason, schema_error) =
+            if schema_requested && schema.is_some() {
+                let schema = schema.unwrap();
+                let mut output_text = response_text.clone();
+                let mut validation = crate::server::structured::validate_json_schema(&output_text, &schema);
+
+                // One regeneration retry on validation failure
+                if !validation.valid {
+                    let retry_system_prompt = format!(
+                        "The previous output was invalid: {}\nRegenerate and return only valid JSON.",
+                        validation.error.as_deref().unwrap_or("unknown error")
+                    );
+                    // Re-run inference with updated system prompt
+                    let retry_messages = {
+                        let mut msgs = internal.messages.clone();
+                        // Insert or update system message
+                        if let Some(sys_msg) = msgs.iter_mut().find(|m| m.role == Role::System) {
+                            sys_msg.content = format!("{}\n{}", sys_msg.content, retry_system_prompt);
+                        } else {
+                            msgs.insert(0, ChatCompletionRequestMessage {
+                                role: Role::System,
+                                content: retry_system_prompt,
+                                thunking: None,
+                                images: None,
+                                tool_calls: None,
+                            });
+                        }
+                        msgs
+                    };
+                    let ollama_msgs = build_ollama_messages(&retry_messages, &internal.model, model.model_path());
+                    let retry_session = model.run_inference_with_params(
+                        ollama_msgs,
+                        None,
+                        false,
+                        Some(sampling),
+                        max_new_tokens,
+                    );
+                    let mut retry_rx = retry_session.rx;
+                    let mut retry_text = String::new();
+                    while let Some(token) = retry_rx.recv().await {
+                        retry_text.push_str(&token);
+                    }
+                    output_text = retry_text;
+                    validation = crate::server::structured::validate_json_schema(&output_text, &schema);
+                }
+
+                if validation.valid {
+                    (
+                        validation.cleaned.unwrap_or_default(),
+                        None,
+                        "stop".to_string(),
+                        None,
+                    )
+                } else {
+                    (
+                        String::new(),
+                        None,
+                        "stop".to_string(),
+                        Some(validation.error.unwrap_or_else(|| "schema validation failed".to_string())),
+                    )
+                }
+            } else {
+                // Extract tool calls from the generated text (if any).
+                let (content, tool_calls) = if let Some(calls) = extract_tool_calls(&response_text) {
+                    let openai_calls: Vec<crate::server::api_models::openai::OpenAiToolCall> = calls
+                        .into_iter()
+                        .map(|call| crate::server::api_models::openai::OpenAiToolCall {
+                            id: call.id,
+                            r#type: call.r#type,
+                            function: crate::server::api_models::openai::OpenAiToolCallFunction {
+                                name: call.function.name,
+                                arguments: call.function.arguments,
+                            },
+                        })
+                        .collect();
+                    (String::new(), Some(openai_calls))
+                } else {
+                    (response_text, None)
+                };
+                (content, tool_calls, "stop".to_string(), None)
+            };
 
         let has_tool_calls = tool_calls.is_some();
+
+        if let Some(_err) = schema_error {
+            return Ok(crate::error::Error::Server(
+                "schema validation failed".to_string(),
+            )
+            .into_response());
+        }
 
         let response = OpenAiChatResponse {
             id: completion_id,
@@ -588,10 +739,14 @@ pub async fn openai_chat_completions(
                 index: 0,
                 message: OpenAiMessage {
                     role: "assistant".to_string(),
-                    content: if has_tool_calls { None } else { Some(OpenAiContent::Text(content)) },
+                    content: if has_tool_calls {
+                        None
+                    } else {
+                        Some(OpenAiContent::Text(content))
+                    },
                     tool_calls,
                 },
-                finish_reason: if has_tool_calls { "tool_calls".to_string() } else { "stop".to_string() },
+                finish_reason,
             }],
             usage: OpenAiUsage {
                 prompt_tokens: 0,

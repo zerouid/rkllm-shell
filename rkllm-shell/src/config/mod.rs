@@ -17,6 +17,7 @@ pub struct Config {
     pub models_path: Option<PathBuf>,
     pub base_url: String,
     pub static_dir: String,
+    pub prompt_cache_path: Option<PathBuf>,
 
     #[serde(skip)]
     pub dir: PathBuf,
@@ -28,6 +29,7 @@ impl Default for Config {
             models_path: Some(PathBuf::from("./data")),
             base_url: "0.0.0.0:3000".into(),
             static_dir: "/usr/share/rkllm-shell/hollama".into(),
+            prompt_cache_path: None,
             dir: PathBuf::from("."),
         }
     }

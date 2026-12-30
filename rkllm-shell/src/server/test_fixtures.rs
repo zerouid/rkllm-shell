@@ -119,6 +119,9 @@ pub fn openai_chat_request(model: &str) -> OpenAiChatRequest {
         npu_cpu_num: None,
         npu_cpu_mask: None,
         npu_batch: None,
+        response_format: None,
+        json_schema: None,
+        parallel_tool_calls: None,
     }
 }
 
@@ -149,6 +152,9 @@ pub fn openai_chat_request_with_image(model: &str, image_base64: &str) -> OpenAi
         npu_cpu_num: None,
         npu_cpu_mask: None,
         npu_batch: None,
+        response_format: None,
+        json_schema: None,
+        parallel_tool_calls: None,
     }
 }
 

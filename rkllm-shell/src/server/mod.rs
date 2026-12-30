@@ -4,6 +4,8 @@ pub mod api_models;
 pub mod model_config;
 pub mod chat_template;
 pub mod rkllm_runtime;
+pub mod session_manager;
+pub mod structured;
 mod defaults;
 mod vision;
 pub mod runtime_trait;
@@ -19,6 +21,7 @@ use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     body::Bytes,
+    extract::State,
     http::{header, HeaderValue, StatusCode},
     routing::{delete, get, post},
     response::IntoResponse,
@@ -43,7 +46,6 @@ use crate::error::Result;
 use crate::server::api_models::*;
 use crate::server::rig_provider::RkllmClient;
 use utoipa::OpenApi;
-
 
 
 // ---------------------------------------------------------------------------
@@ -214,6 +216,222 @@ async fn serve_ui(uri: axum::http::Uri, static_dir: std::path::PathBuf) -> impl 
 pub struct ApiDoc;
 
 // ---------------------------------------------------------------------------
+// Session/slot management handlers
+// ---------------------------------------------------------------------------
+
+/// Query parameters for slot endpoints.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct SlotsQuery {
+    model: Option<String>,
+}
+
+/// GET /slots — list session slot states for a model.
+async fn list_slots(
+    State(state): State<AppState>,
+    query: axum::extract::Query<SlotsQuery>,
+) -> impl axum::response::IntoResponse {
+    let model_key = query.0.model.clone().unwrap_or_else(|| {
+        state
+            .runtime
+            .list_running_models()
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    });
+    let snapshots = state.runtime.get_slot_snapshots(&model_key);
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "model": model_key,
+            "slots": snapshots
+                .iter()
+                .map(|s| serde_json::json!({
+                    "id_slot": s.id_slot,
+                    "state": s.state,
+                    "is_processing": s.is_processing,
+                    "session_bound": s.session_bound,
+                    "prompt_tokens": s.prompt_tokens,
+                    "updated_at": s.updated_at,
+                }))
+                .collect::<Vec<_>>()
+        })),
+    )
+}
+
+/// POST /slots/{id}/reset — reset a session slot.
+async fn reset_slot(
+    State(state): State<AppState>,
+    axum::extract::Path(id_slot): axum::extract::Path<usize>,
+    query: axum::extract::Query<SlotsQuery>,
+) -> impl axum::response::IntoResponse {
+    let model_key = query.0.model.clone().unwrap_or_default();
+    state.runtime.reset_slot(&model_key, id_slot);
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "id_slot": id_slot,
+            "action": "reset",
+            "success": true,
+            "state": "idle",
+        })),
+    )
+}
+
+/// POST /slots/{id}/kvcache/clear — clear KV cache for a slot.
+async fn clear_slot_kvcache(
+    State(_state): State<AppState>,
+    axum::extract::Path(_id_slot): axum::extract::Path<usize>,
+    _query: axum::extract::Query<SlotsQuery>,
+) -> impl axum::response::IntoResponse {
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "action": "kvcache_clear",
+            "success": true,
+            "note": "KV cache is cleared between turns during inference",
+        })),
+    )
+}
+
+/// POST /slots/{id}/interrupt — interrupt inference for a slot.
+async fn interrupt_slot(
+    State(state): State<AppState>,
+    axum::extract::Path(id_slot): axum::extract::Path<usize>,
+    query: axum::extract::Query<SlotsQuery>,
+) -> impl axum::response::IntoResponse {
+    let model_key = query.0.model.clone().unwrap_or_default();
+    state.runtime.set_slot_processing(&model_key, id_slot, false);
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "id_slot": id_slot,
+            "action": "interrupt",
+            "success": true,
+            "state": "idle",
+        })),
+    )
+}
+
+/// POST /slots/{id}/kvcache/save, /load, /pause, /resume — not yet implemented (501).
+async fn slot_not_implemented() -> impl axum::response::IntoResponse {
+    (
+        axum::http::StatusCode::NOT_IMPLEMENTED,
+        axum::Json(serde_json::json!({
+            "error": "not implemented",
+        })),
+    )
+}
+
+/// GET /metrics — Prometheus text-format metrics.
+async fn metrics_handler(
+    State(state): State<AppState>,
+) -> impl axum::response::IntoResponse {
+    let running = state.runtime.loaded_model_count();
+    let models = state.runtime.list_running_models();
+    let mut output = String::new();
+    output.push_str("# HELP rkllm_loaded_models Number of loaded RKLLM models\n");
+    output.push_str("# TYPE rkllm_loaded_models gauge\n");
+    output.push_str(&format!("rkllm_loaded_models {}\n", running));
+    output.push_str("# HELP rkllm_model_info Information about loaded RKLLM model\n");
+    output.push_str("# TYPE rkllm_model_info gauge\n");
+    for model in &models {
+        output.push_str(&format!(
+            r#"rkllm_model_info{{model="{}"}}"#,
+            model
+        ));
+        output.push_str(" 1\n");
+    }
+    (
+        axum::http::StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        output,
+    )
+        .into_response()
+}
+
+/// GET /props — v2.0-aligned model and runtime properties.
+async fn props_handler(
+    State(state): State<AppState>,
+) -> impl axum::response::IntoResponse {
+    let models = state.runtime.list_running_models();
+    let model_name = models.first().cloned().unwrap_or_default();
+    let model_path = state.runtime.get_model_path(&model_name);
+    let running = state.runtime.loaded_model_count();
+    let config = state.config.as_ref();
+
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "model": model_name,
+            "alias": model_name,
+            "model_path": model_path,
+            "target_platform": "rk3588",
+            "build_type": "Release",
+            "n_ctx": config.models_path.as_ref().and_then(|_| Some(4096)).unwrap_or(4096),
+            "n_predict": 4096,
+            "threads": 4,
+            "cpu_mask": 0xF0u32,
+            "prompt_cache": state.runtime.prompt_cache_path().is_some(),
+            "n_session": 1,
+            "queue_size": 8,
+            "n_batch": 1,
+            "temp": 0.8,
+            "top_k": 1,
+            "top_p": 0.9,
+            "repeat_penalty": 1.1,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
+            "id_slot": 0,
+            "kv_cache_size": 0,
+            "chat_template": "auto",
+            "capabilities": {
+                "function_calling": true,
+                "json_schema": true,
+                "json_schema_native_grammar": false,
+                "image": false,
+                "audio": false,
+                "input_streaming": false,
+                "linear_attention_checkpoint": false,
+                "checkpoint_compiled": false
+            },
+            "realtime": {
+                "enabled": false,
+                "path": "/v1/realtime",
+                "protocol": "realtime",
+                "max_active": 1,
+                "chat_template": "chatml"
+            },
+            "checkpoint": {
+                "enabled": false,
+                "start_pos": 0,
+                "interval": 128,
+                "max_count": 0,
+                "tail_overwrite": false
+            }
+        })),
+    )
+}
+
+/// GET /v1/health — service health status.
+async fn health_handler(
+    State(state): State<AppState>,
+) -> impl axum::response::IntoResponse {
+    let ready = state.runtime.loaded_model_count() > 0;
+    let status = if ready { "ok" } else { "loading" };
+    (
+        axum::http::StatusCode::OK,
+        axum::Json(serde_json::json!({
+            "status": status,
+            "model_loaded": ready,
+            "runtime_tokenizer": "internal"
+        })),
+    )
+}
+
+// ---------------------------------------------------------------------------
 // Server entry-point
 // ---------------------------------------------------------------------------
 
@@ -221,6 +439,7 @@ pub async fn run_server(
     base_url: &str,
     static_dir: &str,
     config: Arc<Config>,
+    prompt_cache_path: Option<PathBuf>,
     shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<()> {
     let models_path = config
@@ -233,7 +452,10 @@ pub async fn run_server(
         std::fs::create_dir_all(&models_path).ok();
     }
 
-    let runtime = RkllmRuntime::new(models_path);
+    let mut runtime = RkllmRuntime::new(models_path);
+    if let Some(ref cache_path) = prompt_cache_path {
+        runtime.set_prompt_cache_path(cache_path.clone());
+    }
     let runtime_arc = Arc::new(runtime);
     let rig_client = RkllmClient::new(runtime_arc.clone());
     let state = AppState { 
@@ -267,6 +489,20 @@ pub async fn run_server(
             "/v1/chat/completions",
             post(apis::chat::openai_chat_completions),
         )
+        // Session/slot management endpoints
+        .route("/slots", get(list_slots))
+        .route("/slots/{id}/reset", post(reset_slot))
+        .route("/slots/{id}/kvcache/clear", post(clear_slot_kvcache))
+        .route("/slots/{id}/interrupt", post(interrupt_slot))
+        .route("/slots/{id}/kvcache/save", post(slot_not_implemented))
+        .route("/slots/{id}/kvcache/load", post(slot_not_implemented))
+        .route("/slots/{id}/pause", post(slot_not_implemented))
+        .route("/slots/{id}/resume", post(slot_not_implemented))
+        // Prometheus metrics endpoint
+        .route("/metrics", get(metrics_handler))
+        // v2.0-aligned endpoints
+        .route("/props", get(props_handler))
+        .route("/v1/health", get(health_handler))
         .with_state(state)
         .route("/healthz", get(|| async { "OK" }))
         .merge(
@@ -331,8 +567,9 @@ pub async fn start_background_server(
 
     use crate::terminal::message::write;
     let static_dir_owned = static_dir.to_string();
+    let prompt_cache_path = config.prompt_cache_path.clone();
     let server_handle = tokio::spawn(async move {
-        if let Err(e) = run_server(&base_url_for_server, &static_dir_owned, config_arc, shutdown_rx).await {
+        if let Err(e) = run_server(&base_url_for_server, &static_dir_owned, config_arc, prompt_cache_path, shutdown_rx).await {
             write::error(format!("Server error: {}", e)).ok();
         }
     });

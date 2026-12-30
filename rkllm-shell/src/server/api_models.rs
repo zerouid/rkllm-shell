@@ -26,7 +26,7 @@ pub use ollama_models::{
 pub use openai::{
     OpenAiMessage, OpenAiChatRequest, OpenAiChatResponse,
     OpenAiChoice, OpenAiUsage, OpenAiDelta, OpenAiStreamChoice, OpenAiChatChunk,
-    ServiceTier,
+    OpenAiContent, OpenAiToolChoice, ServiceTier,
 };
 
 // Re-export translation helpers

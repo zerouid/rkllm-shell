@@ -106,6 +106,12 @@ mod tests {
             }]),
             tool_choice: Some(OpenAiToolChoice::String("auto".to_string())),
             npu_domain_id: None,
+            npu_cpu_num: None,
+            npu_cpu_mask: None,
+            npu_batch: None,
+            response_format: None,
+            json_schema: None,
+            parallel_tool_calls: None,
         };
 
         let ollama_req: OllamaChatRequest = openai_req.into();
@@ -146,6 +152,12 @@ mod tests {
             tools: None,
             tool_choice: None,
             npu_domain_id: None,
+            npu_cpu_num: None,
+            npu_cpu_mask: None,
+            npu_batch: None,
+            response_format: None,
+            json_schema: None,
+            parallel_tool_calls: None,
         };
 
         let ollama_req: OllamaChatRequest = openai_req.into();

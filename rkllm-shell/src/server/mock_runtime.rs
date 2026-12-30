@@ -5,7 +5,7 @@
 
 use super::runtime_trait::{ModelHandle, ModelInfo, ModelRuntime};
 use crate::error::Result;
-use crate::server::rkllm_runtime::CompletionRequest;
+use crate::server::rkllm_runtime::{CompletionRequest, InferenceSession};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -291,7 +291,7 @@ impl ModelHandle for MockModel {
         _messages: Vec<String>,
         _role: Option<String>,
         _enable_thinking: bool,
-    ) -> mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         let (tx, rx) = mpsc::unbounded_channel();
         let responses = self.entry.responses.clone();
         let should_error = self.entry.should_error;
@@ -310,7 +310,10 @@ impl ModelHandle for MockModel {
             // Drop sender to close channel
         });
 
-        rx
+        InferenceSession {
+            rx,
+            perf_stats: Arc::new(Mutex::new(None)),
+        }
     }
 
     fn run_multimodal_inference(
@@ -319,7 +322,7 @@ impl ModelHandle for MockModel {
         _images: Vec<String>,
         _role: Option<String>,
         _enable_thinking: bool,
-    ) -> mpsc::UnboundedReceiver<String> {
+    ) -> InferenceSession {
         // For mock, treat multimodal same as regular inference
         self.run_inference(vec![], None, false)
     }
@@ -489,7 +492,8 @@ mod tests {
     #[tokio::test]
     async fn test_mock_model_inference() {
         let model = MockModel::with_responses(vec!["Hello".into(), " world!".into()]);
-        let mut rx = model.run_inference(vec!["test".into()], None, false);
+        let session = model.run_inference(vec!["test".into()], None, false);
+        let mut rx = session.rx;
 
         let mut result = String::new();
         while let Some(chunk) = rx.recv().await {
@@ -502,7 +506,8 @@ mod tests {
     #[tokio::test]
     async fn test_mock_model_inference_error() {
         let model = MockModel::with_error("Something went wrong".into());
-        let mut rx = model.run_inference(vec!["test".into()], None, false);
+        let session = model.run_inference(vec!["test".into()], None, false);
+        let mut rx = session.rx;
 
         let mut result = String::new();
         while let Some(chunk) = rx.recv().await {

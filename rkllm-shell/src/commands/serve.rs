@@ -1,4 +1,5 @@
 use clap::Parser;
+use std::path::PathBuf;
 use tokio::sync::oneshot;
 
 use crate::{
@@ -13,6 +14,10 @@ pub struct Args {
     /// Static files directory for the web UI (hollama)
     #[arg(long, default_value = "/usr/share/rkllm-shell/hollama")]
     pub static_dir: Option<String>,
+
+    /// Path to a precomputed prompt cache file for the model
+    #[arg(long)]
+    pub prompt_cache: Option<PathBuf>,
 }
 
 async fn is_server_running(base_url: &str) -> bool {
@@ -57,7 +62,7 @@ pub async fn run(config: &Config, options: &Args) -> Result<()> {
     });
     
     let static_dir = options.static_dir.as_deref().unwrap_or(&config.static_dir);
-    crate::server::run_server(&base_url, static_dir, std::sync::Arc::new(config.clone()), shutdown_rx).await?;
+    crate::server::run_server(&base_url, static_dir, std::sync::Arc::new(config.clone()), options.prompt_cache.clone(), shutdown_rx).await?;
     write::info("server shut down".green())?;
     Ok(())
 }

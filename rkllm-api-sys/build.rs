@@ -10,7 +10,7 @@ struct FileDownLoad {
     dst: &'static str,
 }
 
-const DOWNLOAD_BASE_URL: &str = "https://raw.githubusercontent.com/airockchip/rknn-llm/refs/heads/main/rkllm-runtime/Linux/librkllm_api/";
+const DOWNLOAD_BASE_URL: &str = "https://raw.githubusercontent.com/airockchip/rknn-llm/release-v2.0.0/rkllm-runtime/Linux/librkllm_api/";
 const LIBS: [FileDownLoad; 1] = [FileDownLoad {
     src: "aarch64/librkllmrt.so",
     dst: "vendor/lib/aarch64/librkllmrt.so",
@@ -93,7 +93,11 @@ fn copy_dylib_to_target_dir(dylib: &str) {
 
 fn download_image(url: &str, file_path: &str) -> Result<()> {
     let file_path = Path::new(file_path);
-    // Always download to ensure we have the latest version
+    // Skip download if file already exists (vendored copy)
+    if file_path.exists() {
+        println!("cargo:warning=Using vendored {} (skipping download)", file_path.display());
+        return Ok(());
+    }
     // Send an HTTP GET request to the URL
     let mut response = reqwest::blocking::get(url)?;
 

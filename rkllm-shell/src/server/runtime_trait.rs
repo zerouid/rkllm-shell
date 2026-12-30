@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::error::Result;
-use crate::server::rkllm_runtime::CompletionRequest;
+use crate::server::rkllm_runtime::{CompletionRequest, InferenceSession};
 
 /// Error type for runtime operations
 #[derive(thiserror::Error, Debug)]
@@ -51,7 +51,7 @@ pub trait ModelHandle: Send + Sync {
         messages: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String>;
+    ) -> InferenceSession;
 
     /// Run inference with multimodal input (prompt + images)
     fn run_multimodal_inference(
@@ -60,7 +60,7 @@ pub trait ModelHandle: Send + Sync {
         images: Vec<String>,
         role: Option<String>,
         enable_thinking: bool,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<String>;
+    ) -> InferenceSession;
 
     /// Set function calling tools for this model instance.
     /// Default implementation does nothing (for backends that don't support native tool calling).
