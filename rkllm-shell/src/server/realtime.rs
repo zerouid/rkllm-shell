@@ -4,9 +4,8 @@
 //! prompt-cache prefill per input append, deferred final prefill on
 //! `response_create` chain, and cancellation via `response.cancel`.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
     extract::{State, WebSocketUpgrade},
@@ -16,18 +15,15 @@ use axum::{
     Router,
 };
 use axum::extract::ws::{Message, WebSocket};
-use futures::{sink::SinkExt, stream::StreamExt};
-use lazy_static::lazy_static;
+use futures::SinkExt;
+use rkllm_api_sys::RKLLMCheckpointParam;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::error::Result;
-use crate::server::rkllm_runtime::{RkllmRuntime, InferenceSession};
-use crate::server::session_manager::{SessionManager, Slot};
 use crate::config::Config;
-use rkllm_api_sys::RKLLMCheckpointParam;
+use crate::error::Result;
+use crate::server::rkllm_runtime::RkllmRuntime;
 
 // ---------------------------------------------------------------------------
 // Realtime event types (client -> server)
@@ -727,6 +723,8 @@ async fn handle_response_create(
             state.enable_thinking,
             Some(sampling_param),
             4096,
+            None,
+            0,
         );
 
         let mut full_text = String::new();
@@ -769,6 +767,8 @@ async fn handle_response_create(
             state.enable_thinking,
             Some(sampling_param),
             4096,
+            None,
+            0,
         );
 
         let mut full_text = String::new();

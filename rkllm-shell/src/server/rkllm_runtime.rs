@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde_json::Value;
-
 use rkllm_api_sys::{
     rkllm_abort, rkllm_clear_kv_cache, rkllm_createDefaultParam, rkllm_destroy,
     rkllm_get_kv_cache_size, rkllm_init, rkllm_is_running, rkllm_load_prompt_cache,
@@ -146,7 +144,7 @@ impl RkllmModel {
         role: Option<String>,
         enable_thinking: bool,
     ) -> InferenceSession {
-        self.run_inference_with_params(messages, role, enable_thinking, None, -1)
+        self.run_inference_with_params(messages, role, enable_thinking, None, -1, None, 0)
     }
 
     /// Runs inference with per-request sampling parameter overrides.
@@ -165,6 +163,8 @@ impl RkllmModel {
         enable_thinking: bool,
         sampling_params: Option<RKLLMSamplingParam>,
         max_new_tokens: i32,
+        audio_embeddings: Option<&[f32]>,
+        audio_tokens: usize,
     ) -> InferenceSession {
         let combined_msg = messages.join("\n");
         let perf_stats = Arc::new(Mutex::new(None::<RKLLMPerfStat>));
@@ -387,13 +387,24 @@ impl RkllmModel {
         role: Option<String>,
         enable_thinking: bool,
     ) -> InferenceSession {
-        self.run_multimodal_inference_with_params(prompt, images_base64, role, enable_thinking, None, -1)
+        self.run_multimodal_inference_with_params(
+            prompt,
+            images_base64,
+            role,
+            enable_thinking,
+            None,
+            -1,
+            None,
+            0,
+        )
     }
 
     /// Runs multimodal inference with per-request sampling parameter overrides.
     ///
     /// `sampling_params` overrides the init-time sampling params for this run if `Some`.
     /// `max_new_tokens` overrides the init-time max new tokens if > 0.
+    /// `audio_embeddings` provides pre-encoded audio embeddings (from RKNN audio encoder).
+    /// `audio_tokens` is the number of audio tokens in the embeddings.
     pub fn run_multimodal_inference_with_params(
         &self,
         prompt: String,
@@ -402,6 +413,8 @@ impl RkllmModel {
         enable_thinking: bool,
         sampling_params: Option<RKLLMSamplingParam>,
         max_new_tokens: i32,
+        audio_embeddings: Option<Vec<f32>>,
+        audio_tokens: usize,
     ) -> InferenceSession {
         let perf_stats = Arc::new(Mutex::new(None::<RKLLMPerfStat>));
 
@@ -432,7 +445,13 @@ impl RkllmModel {
                 .unwrap_or(std::ptr::null());
 
             // Build multimodal input using the vision encoder
-            let mut rkllm_input = match build_multimodal_input(&prompt, &images_base64, vision_encoder.as_ref()) {
+            let mut rkllm_input = match build_multimodal_input(
+                &prompt,
+                &images_base64,
+                vision_encoder.as_ref(),
+                audio_embeddings.as_deref(),
+                audio_tokens,
+            ) {
                 Ok(mut input) => {
                     input.role = role_ptr;
                     input.enable_thinking = enable_thinking;

@@ -215,6 +215,7 @@ mod integration_tests {
             config,
             digest_cache: crate::server::DigestCache::default(),
             rig_client,
+            audio_encoder: None,
         }
     }
 

@@ -38,6 +38,8 @@ pub enum OpenAiContentPart {
     Text { text: String },
     #[serde(rename = "image_url")]
     ImageUrl { image_url: OpenAiImageUrl },
+    #[serde(rename = "input_audio")]
+    InputAudio { input_audio: OpenAiInputAudio },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
@@ -45,6 +47,13 @@ pub struct OpenAiImageUrl {
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+}
+
+/// Audio input for multimodal chat
+#[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]
+pub struct OpenAiInputAudio {
+    pub data: Option<String>,
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, ToSchema)]

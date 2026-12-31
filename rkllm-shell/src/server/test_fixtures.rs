@@ -19,6 +19,7 @@ pub fn simple_chat_request(model: &str) -> ChatCompletionRequest {
                 content: "You are a helpful assistant".into(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
             ChatCompletionRequestMessage {
@@ -26,6 +27,7 @@ pub fn simple_chat_request(model: &str) -> ChatCompletionRequest {
                 content: "Hello".into(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             },
         ],
@@ -48,6 +50,7 @@ pub fn chat_request_with_image(model: &str, image_base64: &str) -> ChatCompletio
             content: "Describe this image".into(),
             thunking: None,
             images: Some(vec![image_base64.into()]),
+            audio: None,
             tool_calls: None,
         }],
         stream: false,
@@ -225,7 +228,8 @@ pub mod scenarios {
             content: "x".repeat(10000),
             thunking: None,
             images: None,
-            tool_calls: None,
+                audio: None,
+                tool_calls: None,
         });
         req
     }

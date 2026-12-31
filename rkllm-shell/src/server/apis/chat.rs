@@ -20,16 +20,17 @@ use crate::server::{
     },
     api_models::ollama::OllamaToolCall,
     api_models::ollama::OllamaToolCallFunction,
-    api_models::translate::extract_content_and_images,
+    api_models::translate::extract_content_and_images_audio,
     chat_template::ChatTemplate,
-    model_config::{ModelConfig, ModelFamily, ToolCallingFormat},
+    model_config::{ModelConfig, ToolCallingFormat},
     rkllm_runtime::CompletionRequest,
     AppState,
 };
+use crate::server::audio::AudioEncoder;
 use rkllm_api_sys::RKLLMSamplingParam;
 
 // ---------------------------------------------------------------------------
-// Helper: extract images from messages and build prompt
+// Helper: extract images and audio from messages and build prompt
 // ---------------------------------------------------------------------------
 
 /// Extract base64-encoded images from messages
@@ -41,6 +42,17 @@ fn extract_images(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
         }
     }
     images
+}
+
+/// Extract base64-encoded audio from messages
+fn extract_audio(messages: &[ChatCompletionRequestMessage]) -> Vec<String> {
+    let mut audio = Vec::new();
+    for msg in messages {
+        if let Some(audio_vec) = &msg.audio {
+            audio.extend(audio_vec.iter().cloned());
+        }
+    }
+    audio
 }
 
 /// Load the model config and chat template for a given model name and path.
@@ -175,6 +187,9 @@ pub async fn generate_chat_completion(
     // Extract images from messages
     let images = extract_images(&request.messages);
 
+    // Extract audio from messages
+    let audio_base64 = extract_audio(&request.messages);
+
     // Extract system prompt from messages for function calling tools
     let system_prompt: String = request
         .messages
@@ -210,6 +225,7 @@ pub async fn generate_chat_completion(
                 content: enhanced_system_prompt.clone(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             });
         }
@@ -241,14 +257,48 @@ pub async fn generate_chat_completion(
         -1
     };
 
-    // Use multimodal inference if images are present
-    let session = if images.is_empty() {
+    // Use multimodal inference if images or audio are present
+    let has_media = !images.is_empty() || !audio_base64.is_empty();
+
+    // Encode audio if present
+    let audio_embeddings = if !audio_base64.is_empty() {
+        if let Some(encoder) = &state.audio_encoder {
+            let encoder = encoder.as_ref();
+            // Decode and preprocess audio - take the first audio file
+            let audio_data = &audio_base64[0];
+            let pcm_samples = crate::server::audio::decode_base64_audio(audio_data)
+                .unwrap_or_else(|_| Vec::new());
+            if pcm_samples.is_empty() {
+                None
+            } else {
+                // Resample to 16kHz if needed
+                let pcm_16k = crate::server::audio::resample_audio(&pcm_samples, encoder.sample_rate(), 16000);
+                match encoder.encode(&pcm_16k) {
+                    Ok(embeddings) => Some(embeddings),
+                    Err(e) => {
+                        eprintln!("Failed to encode audio: {}", e);
+                        None
+                    }
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let audio_tokens = audio_embeddings.as_ref().map(|e| e.len()).unwrap_or(0);
+
+    let session = if !has_media {
         model.run_inference_with_params(
             vec![prompt],
             role.clone(),
             enable_thinking,
             Some(sampling),
             max_new_tokens,
+            None,
+            0,
         )
     } else {
         model.run_multimodal_inference_with_params(
@@ -258,6 +308,8 @@ pub async fn generate_chat_completion(
             enable_thinking,
             Some(sampling),
             max_new_tokens,
+            audio_embeddings,
+            audio_tokens,
         )
     };
     let rx = session.rx;
@@ -274,6 +326,7 @@ pub async fn generate_chat_completion(
                     content: token,
                     thunking: None,
                     images: None,
+                    audio: None,
                     tool_calls: None,
                 },
                 done_reason: String::new(),
@@ -294,6 +347,7 @@ pub async fn generate_chat_completion(
                     content: String::new(),
                     thunking: None,
                     images: None,
+                    audio: None,
                     tool_calls: None,
                 },
                 done_reason: "stop".to_string(),
@@ -328,6 +382,7 @@ pub async fn generate_chat_completion(
                 content,
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: tool_calls.clone(),
             },
             done_reason: if tool_calls.is_some() { "tool_calls".to_string() } else { "stop".to_string() },
@@ -362,9 +417,9 @@ pub async fn openai_chat_completions(
         .messages
         .iter()
         .map(|m| {
-            let (content, images) = match m.content.clone() {
-                Some(c) => extract_content_and_images(c),
-                None => (String::new(), None),
+            let (content, images, audio) = match m.content.clone() {
+                Some(c) => extract_content_and_images_audio(c),
+                None => (String::new(), None, None),
             };
             Msg {
                 role: match m.role.as_str() {
@@ -375,6 +430,7 @@ pub async fn openai_chat_completions(
                 content,
                 thunking: None,
                 images,
+                audio,
                 tool_calls: None,
             }
         })
@@ -531,6 +587,7 @@ pub async fn openai_chat_completions(
                 content: enhanced_system_prompt.clone(),
                 thunking: None,
                 images: None,
+                audio: None,
                 tool_calls: None,
             });
         }
@@ -562,6 +619,8 @@ pub async fn openai_chat_completions(
         false,
         Some(sampling),
         max_new_tokens,
+        None,
+        0,
     );
     let rx = session.rx;
     let model_name = request.model.clone();
@@ -663,6 +722,7 @@ pub async fn openai_chat_completions(
                                 content: retry_system_prompt,
                                 thunking: None,
                                 images: None,
+                                audio: None,
                                 tool_calls: None,
                             });
                         }
@@ -675,6 +735,8 @@ pub async fn openai_chat_completions(
                         false,
                         Some(sampling),
                         max_new_tokens,
+                        None,
+                        0,
                     );
                     let mut retry_rx = retry_session.rx;
                     let mut retry_text = String::new();

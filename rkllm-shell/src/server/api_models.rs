@@ -12,7 +12,6 @@ pub use ollama::{
     EmbedRequest, EmbedResponse,
     EmbedInput,
     Role,
-    OllamaTool, OllamaToolCall, OllamaToolCallFunction, OllamaToolFunction,
 };
 
 // Re-export Ollama model management types

@@ -89,6 +89,8 @@ pub async fn generate_completion(
         false,
         Some(sampling),
         max_new_tokens,
+        None,
+        0,
     );
     let rx = session.rx;
     log::debug!("Generate prompt for model {}:\n{}", request.model, prompt);

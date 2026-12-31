@@ -26,6 +26,14 @@ pub struct Config {
     pub systemone_enabled: bool,
     pub systemone_preload: bool,
     pub debug_api: bool,
+    // Audio encoder configuration
+    pub audio_model_path: Option<PathBuf>,
+    pub audio_backend: String,
+    pub audio_start: String,
+    pub audio_end: String,
+    pub audio_content: String,
+    pub asr_embed_path: Option<PathBuf>,
+    pub asr_mel_filter_path: Option<PathBuf>,
 
     #[serde(skip)]
     pub dir: PathBuf,
@@ -45,6 +53,13 @@ impl Default for Config {
             systemone_enabled: true,
             systemone_preload: false,
             debug_api: false,
+            audio_model_path: None,
+            audio_backend: "auto".to_string(),
+            audio_start: "<|audio>".to_string(),
+            audio_end: "<audio|>".to_string(),
+            audio_content: "<|audio|>".to_string(),
+            asr_embed_path: None,
+            asr_mel_filter_path: None,
             dir: PathBuf::from("."),
         }
     }
