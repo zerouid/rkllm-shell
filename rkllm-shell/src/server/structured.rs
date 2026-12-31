@@ -327,13 +327,11 @@ fn pattern_to_prefix(pattern: &str) -> Result<String, String> {
 fn pattern_to_suffix(pattern: &str) -> Result<String, String> {
     // Extract literal suffix after any wildcard
     let mut suffix = String::new();
-    let mut in_wildcard = false;
     for c in pattern.chars().rev() {
         if c == '.' || c == ']' || c == '*' || c == '?' {
-            in_wildcard = true;
             break;
         }
-        if in_wildcard {
+        if !suffix.is_empty() || c != '.' {
             suffix.push(c);
         }
     }

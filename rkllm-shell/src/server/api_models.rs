@@ -12,7 +12,6 @@ pub use ollama::{
     EmbedRequest, EmbedResponse,
     EmbedInput,
     Role,
-    OllamaTool, OllamaToolCall, OllamaToolCallFunction, OllamaToolFunction,
 };
 
 // Re-export Ollama model management types
@@ -26,7 +25,7 @@ pub use ollama_models::{
 pub use openai::{
     OpenAiMessage, OpenAiChatRequest, OpenAiChatResponse,
     OpenAiChoice, OpenAiUsage, OpenAiDelta, OpenAiStreamChoice, OpenAiChatChunk,
-    OpenAiContent, OpenAiContentPart, OpenAiInputAudio, OpenAiToolChoice, ServiceTier,
+    OpenAiContent, OpenAiToolChoice, ServiceTier,
 };
 
 // Re-export translation helpers

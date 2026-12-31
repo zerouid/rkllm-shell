@@ -20,10 +20,9 @@ use crate::server::{
     },
     api_models::ollama::OllamaToolCall,
     api_models::ollama::OllamaToolCallFunction,
-    api_models::translate::extract_content_and_images,
     api_models::translate::extract_content_and_images_audio,
     chat_template::ChatTemplate,
-    model_config::{ModelConfig, ModelFamily, ToolCallingFormat},
+    model_config::{ModelConfig, ToolCallingFormat},
     rkllm_runtime::CompletionRequest,
     AppState,
 };

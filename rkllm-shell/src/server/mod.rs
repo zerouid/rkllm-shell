@@ -23,9 +23,8 @@ use std::sync::{Arc, Mutex};
 use std::{net::SocketAddr, time::Duration};
 
 use axum::{
-    body::Bytes,
     extract::State,
-    http::{header, HeaderValue, StatusCode},
+    http::{header, StatusCode},
     routing::{delete, get, post},
     response::IntoResponse,
     Router,

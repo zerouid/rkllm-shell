@@ -4,8 +4,7 @@
 //! (1–16). Sessions are keyed per loaded model and support `session_id`,
 //! `id_slot`, and `X-Session-Id` resolution with `session_mode` (auto/append/replace).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -85,7 +84,7 @@ impl SessionManager {
     /// session is already bound, or allocates a free slot via FNV-1a hash
     /// with linear probing. Returns `None` if all slots are occupied.
     pub fn resolve_slot(&self, session_id: &str) -> Option<usize> {
-        let mut slots = self.slots.lock().ok()?;
+        let slots = self.slots.lock().ok()?;
 
         // Check if session already bound
         for (i, slot) in slots.iter().enumerate() {

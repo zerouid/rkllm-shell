@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde_json::Value;
-
 use rkllm_api_sys::{
     rkllm_abort, rkllm_clear_kv_cache, rkllm_createDefaultParam, rkllm_destroy,
     rkllm_get_kv_cache_size, rkllm_init, rkllm_is_running, rkllm_load_prompt_cache,

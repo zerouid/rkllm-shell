@@ -11,10 +11,8 @@
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use rknn_api_sys::*;
-use std::ffi::CString;
 use std::os::raw::c_void;
 use std::path::PathBuf;
-use std::ptr;
 use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------

@@ -7,12 +7,7 @@ use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use image::DynamicImage;
 use rknn_api_sys::*;
-use std::ffi::CString;
 use std::os::raw::c_void;
-use std::ptr;
-
-// Re-export rknn types for convenience
-pub use rknn_api_sys::*;
 
 // ---------------------------------------------------------------------------
 // Image Processing Utilities
@@ -431,12 +426,12 @@ impl VisionEncoder for RknnVisionEncoder {
 // Helper function to get size of RKNN tensor type
 fn size_of_type(t: rknn_tensor_type) -> usize {
     match t {
-        RKNN_TENSOR_FLOAT32 => 4,
-        RKNN_TENSOR_FLOAT16 => 2,
-        RKNN_TENSOR_INT8 => 1,
-        RKNN_TENSOR_UINT8 => 1,
-        RKNN_TENSOR_INT16 => 2,
-        RKNN_TENSOR_INT32 => 4,
+        _rknn_tensor_type_RKNN_TENSOR_FLOAT32 => 4,
+        _rknn_tensor_type_RKNN_TENSOR_FLOAT16 => 2,
+        _rknn_tensor_type_RKNN_TENSOR_INT8 => 1,
+        _rknn_tensor_type_RKNN_TENSOR_UINT8 => 1,
+        _rknn_tensor_type_RKNN_TENSOR_INT16 => 2,
+        _rknn_tensor_type_RKNN_TENSOR_INT32 => 4,
         _ => 4,
     }
 }
