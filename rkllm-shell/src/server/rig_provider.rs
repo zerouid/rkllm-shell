@@ -183,6 +183,7 @@ impl RkllmCompletionModel {
         self.runtime.get_or_load_model(&request).await
     }
 
+    #[allow(dead_code)]
     fn build_rkllm_request(&self, prompt: String) -> RkllmRequest {
         RkllmRequest::Generate(crate::server::api_models::GenerateRequest {
             model: self.config.model_name.clone(),

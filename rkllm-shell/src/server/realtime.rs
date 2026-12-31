@@ -4,6 +4,8 @@
 //! prompt-cache prefill per input append, deferred final prefill on
 //! `response_create` chain, and cancellation via `response.cancel`.
 
+#![allow(dead_code)]
+
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -475,7 +477,8 @@ async fn handle_client_event(
             }
             if let Some(ct) = session.chat_template {
                 if ct != "chatml" {
-                    return send_error(socket, "unsupported_chat_template", "realtime requires chatml").await;
+                    send_error(socket, "unsupported_chat_template", "realtime requires chatml").await;
+                    return Ok(());
                 }
             }
 
@@ -800,20 +803,19 @@ async fn handle_response_create(
     Ok(())
 }
 
-async fn send_json(socket: &mut WebSocket, value: Value) -> Result<()> {
-    socket.send(Message::Text(value.to_string().into())).await.map_err(|e| crate::error::Error::Server(e.to_string()))?;
-    Ok(())
+async fn send_json(socket: &mut WebSocket, value: Value) {
+    let _ = socket.send(Message::Text(value.to_string().into())).await;
 }
 
-async fn send_error(socket: &mut WebSocket, code: &str, message: &str) -> Result<()> {
-    send_json(socket, json!({
+async fn send_error(socket: &mut WebSocket, code: &str, message: &str) {
+    let _ = send_json(socket, json!({
         "type": "error",
         "error": {
             "type": "invalid_request_error",
             "code": code,
             "message": message
         }
-    })).await
+    })).await;
 }
 
 fn build_realtime_prompt(input: &str, system: &str, enable_thinking: bool) -> String {

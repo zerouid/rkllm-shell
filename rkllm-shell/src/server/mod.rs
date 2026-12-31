@@ -58,9 +58,11 @@ use utoipa::OpenApi;
 
 /// Simple in-memory cache for model file digests
 #[derive(Clone, Default)]
-struct DigestCache(Arc<Mutex<HashMap<PathBuf, String>>>);
+#[allow(dead_code)]
+pub(crate) struct DigestCache(Arc<Mutex<HashMap<PathBuf, String>>>);
 
 impl DigestCache {
+    #[allow(dead_code)]
     async fn get_or_compute(&self, path: &PathBuf) -> String {
         // Check cache first
         {
@@ -83,6 +85,7 @@ impl DigestCache {
     }
     
     /// Pre-compute digests for multiple files concurrently (available for future use)
+    #[allow(dead_code)]
     async fn precompute_all(&self, paths: &[PathBuf]) {
         let mut futures = Vec::new();
         for path in paths {

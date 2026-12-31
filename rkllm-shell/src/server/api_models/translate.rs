@@ -264,6 +264,7 @@ impl From<OllamaChatResponse> for OpenAiChatChunk {
 }
 
 /// Create the final [DONE] sentinel chunk for OpenAI streaming
+#[allow(dead_code)]
 pub fn openai_done_chunk(model: String, id: String) -> OpenAiChatChunk {
     OpenAiChatChunk {
         id,
@@ -311,6 +312,7 @@ impl From<OllamaGenerateRequest> for OpenAiChatRequest {
 
 /// Convert Ollama Embed Response to OpenAI Embed Response format
 /// Note: OpenAI embeddings use a different format; this converts to a compatible structure
+#[allow(dead_code)]
 pub fn ollama_embed_to_openai(resp: OllamaEmbedResponse) -> serde_json::Value {
     serde_json::json!({
         "object": "list",
@@ -330,6 +332,7 @@ pub fn ollama_embed_to_openai(resp: OllamaEmbedResponse) -> serde_json::Value {
 }
 
 /// Shared role mapping helper
+#[allow(dead_code)]
 pub(crate) fn openai_role_to_ollama(role: &str) -> Role {
     match role {
         "system" => Role::System,
@@ -340,6 +343,7 @@ pub(crate) fn openai_role_to_ollama(role: &str) -> Role {
 }
 
 /// Shared duration default
+#[allow(dead_code)]
 pub fn default_keep_alive() -> Duration {
     std::time::Duration::from_secs(300)
 }

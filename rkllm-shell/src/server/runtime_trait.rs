@@ -3,6 +3,8 @@
 //! This module defines traits that abstract the RKLLM runtime operations,
 //! enabling unit testing without requiring actual RKNPU hardware.
 
+#![allow(dead_code)]
+
 use async_trait::async_trait;
 use std::path::Path;
 use std::sync::Arc;

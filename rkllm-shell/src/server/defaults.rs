@@ -46,6 +46,7 @@ pub fn default_stream() -> bool {
     false
 }
 
+#[allow(dead_code)]
 pub fn default_insecure() -> bool {
     false
 }
@@ -54,10 +55,12 @@ pub fn default_keep_alive() -> Duration {
     Duration::from_secs(300)
 }
 
+#[allow(dead_code)]
 pub fn default_raw() -> bool {
     false
 }
 
+#[allow(dead_code)]
 pub fn default_think() -> bool {
     false
 }

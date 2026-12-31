@@ -11,6 +11,7 @@ use crate::server::model_config::{ModelConfig, ModelFamily};
 
 /// A compiled chat template for a specific model.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct ChatTemplate {
     env: Arc<Environment<'static>>,
     template_name: String,
@@ -40,6 +41,7 @@ impl ChatTemplate {
     }
 
     /// Render the template with the given variables.
+    #[allow(dead_code)]
     pub fn render(&self, system: &str, user: &str) -> String {
         let tmpl = self.env.get_template(&self.template_name).unwrap();
         let rendered = tmpl.render(minijinja::context! {
@@ -59,6 +61,7 @@ impl ChatTemplate {
     }
 
     /// Get the model family.
+    #[allow(dead_code)]
     pub fn family(&self) -> ModelFamily {
         self.family.clone()
     }
