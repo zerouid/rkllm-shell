@@ -71,6 +71,7 @@ impl SessionManager {
     }
 
     /// Total number of slots.
+    #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.slots.lock().map(|s| s.len()).unwrap_or(0)
     }
@@ -178,6 +179,7 @@ impl SessionManager {
     }
 
     /// Get a snapshot of a slot's status.
+    #[allow(dead_code)]
     pub fn snapshot(&self, id_slot: usize) -> SessionSnapshot {
         let slots = match self.slots.lock() {
             Ok(s) => s,
@@ -234,6 +236,7 @@ impl SessionManager {
     }
 
     /// Get status JSON for all slots (for `/slots` endpoint).
+    #[allow(dead_code)]
     pub fn status_json(&self) -> Vec<serde_json::Value> {
         let slots = match self.slots.lock() {
             Ok(s) => s,

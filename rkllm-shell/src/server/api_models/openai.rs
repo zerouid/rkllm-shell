@@ -256,6 +256,7 @@ pub struct OpenAiModelList {
 }
 
 impl OpenAiModelList {
+    #[allow(dead_code)]
     pub fn from_ollama_models(models: &crate::server::api_models::ollama_models::ListResponse) -> Self {
         let data = models
             .models

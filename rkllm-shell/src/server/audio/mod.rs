@@ -8,6 +8,8 @@
 //!   uses Mel filter + token embedding table
 //! - Gemma4: Configurable audio start/end/content tags
 
+#![allow(dead_code)]
+
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use rknn_api_sys::*;
@@ -441,6 +443,7 @@ impl AudioEncoder for RknnAudioEncoder {
 // ---------------------------------------------------------------------------
 
 /// Helper function to get size of RKNN tensor type
+#[allow(non_upper_case_globals)]
 fn size_of_type(t: rknn_tensor_type) -> usize {
     match t {
         _rknn_tensor_type_RKNN_TENSOR_FLOAT32 => 4,

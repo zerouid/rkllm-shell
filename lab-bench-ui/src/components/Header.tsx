@@ -9,6 +9,7 @@ interface HeaderProps {
   onSettings: () => void;
   onRefreshModels: () => void;
   onModelManager: () => void;
+  onMetricsToggle: () => void;
   onFullscreenToggle?: () => void;
   isFullscreen?: boolean;
 }
@@ -19,8 +20,9 @@ export function Header({
   connectionStatus,
   onModelChange,
   onSettings,
-  onModelManager,
   onRefreshModels,
+  onModelManager,
+  onMetricsToggle,
   onFullscreenToggle,
   isFullscreen,
 }: HeaderProps) {
@@ -125,6 +127,15 @@ export function Header({
             {isFullscreen ? '⤡' : '⤢'}
           </button>
         )}
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Runtime metrics"
+          onClick={onMetricsToggle}
+          title="Runtime metrics"
+        >
+          ⬡
+        </button>
       </div>
     </header>
   );

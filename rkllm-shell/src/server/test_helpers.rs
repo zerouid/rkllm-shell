@@ -3,6 +3,8 @@
 //! This module provides common test utilities, builders, and fixtures
 //! for testing the rkllm-shell application.
 
+#![allow(dead_code)]
+
 use crate::server::api_models::{
     ollama::{ChatCompletionRequest, ChatCompletionRequestMessage, GenerateRequest, Role},
     openai::{OpenAiChatRequest, OpenAiMessage, OpenAiContent},

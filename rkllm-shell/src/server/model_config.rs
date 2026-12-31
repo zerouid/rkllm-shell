@@ -100,6 +100,7 @@ pub enum ToolCallingFormat {
 
 impl ToolCallingFormat {
     /// Returns the XML wrapper tag name used for tool calls (if any).
+    #[allow(dead_code)]
     pub fn tool_call_tag(&self) -> Option<&str> {
         match self {
             ToolCallingFormat::Qwen3XML => Some("function"),
@@ -115,6 +116,7 @@ impl ToolCallingFormat {
     }
 
     /// Returns the argument tag name used inside tool calls (if any).
+    #[allow(dead_code)]
     pub fn arg_tag(&self) -> Option<&str> {
         match self {
             ToolCallingFormat::Qwen3XML => Some("parameter"),

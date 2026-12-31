@@ -3,6 +3,8 @@
 //! This module handles image preprocessing and embedding generation
 //! for multimodal models (e.g., LLaVA, Qwen-VL).
 
+#![allow(dead_code)]
+
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose, Engine as _};
 use image::DynamicImage;
@@ -424,6 +426,7 @@ impl VisionEncoder for RknnVisionEncoder {
 }
 
 // Helper function to get size of RKNN tensor type
+#[allow(non_upper_case_globals)]
 fn size_of_type(t: rknn_tensor_type) -> usize {
     match t {
         _rknn_tensor_type_RKNN_TENSOR_FLOAT32 => 4,

@@ -3,6 +3,8 @@
 //! This module provides a fully functional mock implementation of the
 //! ModelRuntime and ModelHandle traits for unit and integration testing.
 
+#![allow(dead_code)]
+
 use super::runtime_trait::{ModelHandle, ModelInfo, ModelRuntime};
 use crate::error::Result;
 use crate::server::rkllm_runtime::{CompletionRequest, InferenceSession};

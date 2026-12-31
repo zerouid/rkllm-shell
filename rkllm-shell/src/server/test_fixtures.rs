@@ -2,6 +2,8 @@
 //!
 //! This module provides pre-configured test fixtures for common test scenarios.
 
+#![allow(dead_code)]
+
 use crate::server::api_models::{
     ollama::{ChatCompletionRequest, ChatCompletionRequestMessage, GenerateRequest, Role},
     openai::{OpenAiChatRequest, OpenAiMessage, OpenAiContent},

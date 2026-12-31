@@ -13,6 +13,7 @@ const CONFIG_FILE_NAME: &str = "config.yaml";
 const DEFAULT_CONFIG_FILE_CONTENT: &str = include_str!("default.yaml");
 
 #[derive(Deserialize, Clone)]
+#[allow(dead_code)]
 pub struct Config {
     pub models_path: Option<PathBuf>,
     pub base_url: String,

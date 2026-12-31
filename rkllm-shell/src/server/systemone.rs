@@ -3,6 +3,8 @@
 //! Mirrors the v2.0 reference server's `/v1/systemone*` endpoints.
 //! Uses PointerHead to compute scores/probabilities from hidden states.
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

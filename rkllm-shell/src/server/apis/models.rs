@@ -47,6 +47,7 @@ fn detect_quantization(filename: &str) -> String {
 // SHA-256 digest
 // ---------------------------------------------------------------------------
 
+#[allow(dead_code)]
 fn sha256_file(path: &std::path::Path) -> Result<String, std::io::Error> {
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
@@ -61,6 +62,7 @@ fn sha256_file(path: &std::path::Path) -> Result<String, std::io::Error> {
     Ok(format!("sha256:{:x}", hasher.finalize()))
 }
 
+#[allow(dead_code)]
 pub async fn sha256_file_async(path: std::path::PathBuf) -> Result<String, std::io::Error> {
     tokio::task::spawn_blocking(move || sha256_file(&path))
         .await
