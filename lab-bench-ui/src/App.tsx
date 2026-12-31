@@ -24,6 +24,7 @@ import {
   type OllamaClientOptions,
   type OllamaModel,
 } from './lib/ollamaClient';
+import { fetchRuntimeProps, type MetricsClientOptions, type RuntimeProps } from './lib/metricsClient';
 import { applyTheme } from './lib/theme';
 import { ChatViewport } from './components/ChatViewport';
 import { Header } from './components/Header';
@@ -31,6 +32,7 @@ import { ModelManagerModal } from './components/ModelManagerModal';
 import { PromptComposer } from './components/PromptComposer';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
+import { MetricsPanel } from './components/MetricsPanel';
 
 export default function App() {
   // UUID helper with fallback for browsers without crypto.randomUUID
@@ -60,6 +62,8 @@ export default function App() {
   const [attachedFiles, setAttachedFiles] = useState<FileAttachment[]>([]);
   const [models, setModels] = useState<OllamaModel[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'offline' | 'connecting'>('connecting');
+  const [runtimeProps, setRuntimeProps] = useState<RuntimeProps | null>(null);
+  const [metricsOpen, setMetricsOpen] = useState(false);
 
   // Refs for latest values in callbacks
   const settingsRef = useRef(settings);
@@ -128,6 +132,25 @@ export default function App() {
     const interval = setInterval(refreshModels, 30000);
     return () => clearInterval(interval);
   }, [refreshModels]);
+
+  const refreshMetrics = useCallback(async () => {
+    try {
+      const clientOptions: MetricsClientOptions = {
+        baseUrl: settings.apiBaseUrl,
+        token: settings.bearerToken,
+      };
+      const props = await fetchRuntimeProps(clientOptions);
+      setRuntimeProps(props);
+    } catch {
+      setRuntimeProps(null);
+    }
+  }, [settings.apiBaseUrl, settings.bearerToken]);
+
+  useEffect(() => {
+    refreshMetrics();
+    const interval = setInterval(refreshMetrics, 30000);
+    return () => clearInterval(interval);
+  }, [refreshMetrics]);
 
   // Conversation actions
   const handleNewConversation = useCallback(() => {
@@ -442,6 +465,7 @@ export default function App() {
             }}
             onSettings={() => setSettingsOpen(true)}
             onModelManager={() => setModelManagerOpen(true)}
+            onMetricsToggle={() => setMetricsOpen((prev) => !prev)}
             onRefreshModels={refreshModels}
             onFullscreenToggle={() => {
               document.body.classList.toggle('fullscreen-mode');
@@ -484,6 +508,13 @@ export default function App() {
           setModelManagerOpen(false);
         }}
       />
+
+      {runtimeProps && metricsOpen && (
+        <MetricsPanel
+          props={runtimeProps}
+          onClose={() => setMetricsOpen(false)}
+        />
+      )}
     </div>
   );
 }
